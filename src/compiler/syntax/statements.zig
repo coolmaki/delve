@@ -39,8 +39,8 @@ pub const Function = struct {
 
 pub const If = struct {
     condition: *const Expression,
-    thenBranch: *const Statement,
-    elseBranch: *const Statement,
+    then_branch: *const Statement,
+    else_branch: *const Statement,
 };
 
 pub const Print = struct {

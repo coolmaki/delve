@@ -26,7 +26,7 @@ pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
             token.debug(ast.source);
         }
 
-        const isEof = switch (token.kind) {
+        const is_eof = switch (token.kind) {
             .special => |s| switch (s) {
                 .eof => true,
                 else => false,
@@ -34,7 +34,7 @@ pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
             else => false,
         };
 
-        if (isEof) {
+        if (is_eof) {
             break;
         }
     }
@@ -230,7 +230,7 @@ const Scanner = struct {
 
     fn peek(self: *Scanner, n: usize) u8 {
         const i = self.current.index + n;
-        const exceedsLength = i >= self.source.len;
-        return if (exceedsLength) 0 else self.source[i];
+        const exceeds_length = i >= self.source.len;
+        return if (exceeds_length) 0 else self.source[i];
     }
 };

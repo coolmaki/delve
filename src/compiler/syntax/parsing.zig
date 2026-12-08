@@ -18,13 +18,13 @@ pub fn parse(ast: *AbstractSyntaxTree) !void {
 
 const Parser = struct {
     ast: *AbstractSyntaxTree,
-    tokenIndex: u32,
+    token_index: u32,
     scratch: std.ArrayList(u32),
 
     pub fn init(ast: *AbstractSyntaxTree) Parser {
         return Parser{
             .ast = ast,
-            .tokenIndex = 0,
+            .token_index = 0,
             .scratch = .empty,
         };
     }
@@ -34,7 +34,7 @@ const Parser = struct {
     }
 
     pub fn peek(self: *const Parser) TokenKind {
-        return self.ast.tokens.items(.kind)[self.tokenIndex];
+        return self.ast.tokens.items(.kind)[self.token_index];
     }
 
     pub fn isEof(self: *const Parser) bool {
@@ -48,10 +48,10 @@ const Parser = struct {
     }
 
     pub fn consume(self: *const Parser) u32 {
-        const i = self.tokenIndex;
+        const i = self.token_index;
 
         if (!self.isEof()) {
-            self.tokenIndex += 1;
+            self.token_index += 1;
         }
 
         return i;
