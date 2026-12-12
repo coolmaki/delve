@@ -1,7 +1,7 @@
 const std = @import("std");
 const AbstractSyntaxTree = @import("compiler/syntax/ast.zig").AbstractSyntaxTree;
 const scanning = @import("compiler/syntax/scanning.zig");
-// const parsing = @import("compiler/syntax/parsing.zig");
+const parsing = @import("compiler/syntax/parsing.zig");
 
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
@@ -16,6 +16,6 @@ pub fn main(init: std.process.Init) !void {
     var ast = AbstractSyntaxTree.initOwned(init.gpa, source);
     defer ast.deinit();
 
-    try scanning.tokenize(&ast, true);
-    // try parsing.parse(&ast);
+    try scanning.tokenize(&ast, false);
+    try parsing.parse(&ast);
 }

@@ -1,5 +1,7 @@
 const std = @import("std");
 const tokens = @import("tokens.zig");
+const Token = tokens.Token;
+const TokenKind = tokens.Kind;
 const AbstractSyntaxTree = @import("ast.zig").AbstractSyntaxTree;
 
 pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
@@ -41,7 +43,7 @@ pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
 }
 
 const ScannerPosition = struct {
-    index: u32,
+    index: Token.Index,
     line: u32,
     column: u32,
 
@@ -82,7 +84,7 @@ const Scanner = struct {
         return self.current.index >= self.source.len;
     }
 
-    pub fn next(self: *Scanner) tokens.Token {
+    pub fn next(self: *Scanner) Token {
         self.start = self.current;
 
         if (self.isAtEnd()) {
@@ -94,30 +96,20 @@ const Scanner = struct {
         return switch (c) {
             '(' => self.token(.{ .delimiter = .l_paren }),
             ')' => self.token(.{ .delimiter = .r_paren }),
-            '{' => self.token(.{ .delimiter = .l_brace }),
-            '}' => self.token(.{ .delimiter = .r_brace }),
-            ',' => self.token(.{ .delimiter = .comma }),
             ';' => self.token(.{ .delimiter = .semicolon }),
-            ':' => self.token(.{ .delimiter = .colon }),
             '+' => self.token(.{ .operator = .plus }),
             '-' => self.token(.{ .operator = .minus }),
             '*' => self.token(.{ .operator = .star }),
             '/' => self.token(.{ .operator = .slash }),
             '%' => self.token(.{ .operator = .percent }),
-            '=' => self.tokenIfNextEqual('=', .{ .operator = .eq_eq }, .{ .operator = .eq }),
-            '!' => self.tokenIfNextEqual('=', .{ .operator = .bang_eq }, .{ .operator = .bang }),
-            '<' => self.tokenIfNextEqual('=', .{ .operator = .lt_eq }, .{ .operator = .lt }),
-            '>' => self.tokenIfNextEqual('=', .{ .operator = .gt_eq }, .{ .operator = .gt }),
-            '.' => self.token(.{ .operator = .dot }),
-            '|' => self.token(.{ .operator = .pipe }),
+            '=' => self.token(.{ .operator = .eq }),
             ' ' => self.token(.{ .special = .space }),
             '\n' => self.token(.{ .special = .newline }),
-            '"' => self.scanString(),
-            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.token(.{ .@"error" = tokens.Kind.Error.UnknownCharacter }),
+            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.token(.{ .@"error" = TokenKind.Error.UnknownCharacter }),
         };
     }
 
-    fn scanIdentifierOrKeyword(self: *Scanner) tokens.Token {
+    fn scanIdentifierOrKeyword(self: *Scanner) Token {
         while (!self.isAtEnd()) {
             const c = self.peek(0);
 
@@ -129,11 +121,11 @@ const Scanner = struct {
         }
 
         const lexeme = self.source[self.start.index..self.current.index];
-        const kind = tokens.Token.parseKeyword(lexeme) orelse .identifier;
+        const kind = Token.parseKeyword(lexeme) orelse .identifier;
         return self.token(kind);
     }
 
-    fn scanString(self: *Scanner) tokens.Token {
+    fn scanString(self: *Scanner) Token {
         while (!self.isAtEnd()) {
             const c = self.peek(0);
 
@@ -148,10 +140,10 @@ const Scanner = struct {
             }
         }
 
-        return self.token(.{ .@"error" = tokens.Kind.Error.UnterminatedString });
+        return self.token(.{ .@"error" = TokenKind.Error.UnterminatedString });
     }
 
-    fn scanNumber(self: *Scanner) tokens.Token {
+    fn scanNumber(self: *Scanner) Token {
         while (!self.isAtEnd()) {
             const c = self.peek(0);
 
@@ -182,8 +174,8 @@ const Scanner = struct {
         return self.token(.{ .literal = .number });
     }
 
-    fn token(self: Scanner, kind: tokens.Kind) tokens.Token {
-        return tokens.Token{
+    fn token(self: Scanner, kind: TokenKind) Token {
+        return Token{
             .kind = kind,
             .start = self.start.index,
             .end = self.current.index,
@@ -192,9 +184,9 @@ const Scanner = struct {
         };
     }
 
-    fn tokenIfNextEqual(self: *Scanner, c: u8, a: tokens.Kind, b: tokens.Kind) tokens.Token {
+    fn tokenIfNextEqual(self: *Scanner, c: u8, a: TokenKind, b: TokenKind) Token {
         const kind = if (self.consumeIfEqual(c)) a else b;
-        return tokens.Token{
+        return Token{
             .kind = kind,
             .start = self.start.index,
             .end = self.current.index,
@@ -228,7 +220,7 @@ const Scanner = struct {
         return true;
     }
 
-    fn peek(self: *Scanner, n: usize) u8 {
+    fn peek(self: *Scanner, n: Token.Index) u8 {
         const i = self.current.index + n;
         const exceeds_length = i >= self.source.len;
         return if (exceeds_length) 0 else self.source[i];

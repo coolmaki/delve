@@ -2,10 +2,12 @@ const std = @import("std");
 
 pub const Token = struct {
     kind: Kind,
-    start: u32,
-    end: u32,
+    start: Index,
+    end: Index,
     line: u32,
     column: u32,
+
+    pub const Index = u32;
 
     pub fn parseKeyword(str: []const u8) ?Kind {
         return kw_lookup.get(str);
@@ -33,18 +35,8 @@ pub const Kind = union(enum) {
     @"error": Error,
 
     pub const Keyword = enum {
-        ref,
+        print,
         val,
-        @"const",
-        @"var",
-        def,
-        @"if",
-        @"else",
-        @"and",
-        @"or",
-        match,
-        true,
-        false,
     };
 
     pub const Operator = enum {
@@ -54,37 +46,20 @@ pub const Kind = union(enum) {
         star,
         slash,
         percent,
-        // comparison
-        eq_eq,
-        bang_eq,
-        lt,
-        lt_eq,
-        gt,
-        gt_eq,
-        // logical
-        bang,
         // assignment
         eq,
         // other
         dot,
-        pipe,
     };
 
     pub const Delimiter = enum {
         l_paren,
         r_paren,
-        l_brace,
-        r_brace,
-        l_bracket,
-        r_bracket,
-        comma,
         semicolon,
-        colon,
     };
 
     pub const Literal = enum {
         number,
-        string,
     };
 
     pub const Special = enum {
@@ -101,16 +76,6 @@ pub const Kind = union(enum) {
 };
 
 const kw_lookup = std.StaticStringMap(Kind).initComptime(.{
-    .{ "ref", Kind{ .keyword = .ref } },
+    .{ "print", Kind{ .keyword = .print } },
     .{ "val", Kind{ .keyword = .val } },
-    .{ "const", Kind{ .keyword = .@"const" } },
-    .{ "var", Kind{ .keyword = .@"var" } },
-    .{ "def", Kind{ .keyword = .def } },
-    .{ "if", Kind{ .keyword = .@"if" } },
-    .{ "else", Kind{ .keyword = .@"else" } },
-    .{ "and", Kind{ .keyword = .@"and" } },
-    .{ "or", Kind{ .keyword = .@"or" } },
-    .{ "match", Kind{ .keyword = .match } },
-    .{ "true", Kind{ .keyword = .true } },
-    .{ "false", Kind{ .keyword = .false } },
 });

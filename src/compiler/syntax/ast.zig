@@ -7,7 +7,7 @@ pub const AbstractSyntaxTree = struct {
     source: []const u8,
     tokens: std.MultiArrayList(Token),
     nodes: std.MultiArrayList(Node),
-    extra: std.ArrayList(u32),
+    extra: std.ArrayList(Node.Index),
 
     pub fn initCopy(gpa: Allocator, source: []const u8) !AbstractSyntaxTree {
         return AbstractSyntaxTree{
@@ -36,100 +36,54 @@ pub const AbstractSyntaxTree = struct {
         self.extra.deinit(self.gpa);
         self.* = undefined;
     }
+
+    pub fn addNode(self: *AbstractSyntaxTree, node: Node) !Node.Index {
+        const i = self.nodes.len;
+        try self.nodes.append(self.gpa, node);
+        return @intCast(i);
+    }
+
+    pub fn addNodeReferences(self: *AbstractSyntaxTree, references: []const Node.Index) !ExtraRange {
+        const start = self.extra.items.len;
+        try self.extra.appendSlice(self.gpa, references);
+        return .{ .start = @intCast(start), .len = @intCast(references.len) };
+    }
 };
 
-const Node = struct {
-    token: u32,
+pub const Node = struct {
+    token: Token.Index,
     kind: NodeKind,
     children: ExtraRange,
+
+    pub const Index = u32;
 };
 
 const NodeKindTag = enum {
+    program,
     expression,
     statement,
 };
 
 const NodeKind = union(NodeKindTag) {
+    program,
     expression: Expression,
     statement: Statement,
 };
 
 const Expression = enum {
     assign,
-    binary,
-    call,
-    get,
     grouping,
     literal,
-    logical,
-    set,
     unary,
     variable,
 };
 
 const Statement = enum {
-    block,
-    expression,
-    function,
-    @"if",
     print,
-    @"return",
-    @"var",
-    @"while",
+    val,
 };
 
 const ExtraRange = struct {
     start: u32,
     len: u32,
-};
-
-pub const Assign = struct {
-    name: Token,
-    value: *const Expression,
-};
-
-pub const Binary = struct {
-    operator: Token,
-    left: *const Expression,
-    right: *const Expression,
-};
-
-pub const Call = struct {
-    callee: *const Expression,
-    paren: Token,
-    arguments: []const *const Expression,
-};
-
-pub const Get = struct {
-    object: *const Expression,
-    name: Token,
-};
-
-pub const Grouping = struct {
-    expression: *const Expression,
-};
-
-pub const Literal = struct {
-    value: Token,
-};
-
-pub const Logical = struct {
-    operator: Token,
-    left: *const Expression,
-    right: *const Expression,
-};
-
-pub const Set = struct {
-    object: *const Expression,
-    name: Token,
-    value: *const Expression,
-};
-
-pub const Unary = struct {
-    operator: Token,
-    right: *const Expression,
-};
-
-pub const Variable = struct {
-    name: Token,
 };
