@@ -94,9 +94,9 @@ pub const Kind = enum {
             .dot => .operator,
 
             // delimiter
-            .l_paren => .operator,
-            .r_paren => .operator,
-            .semicolon => .operator,
+            .l_paren => .delimiter,
+            .r_paren => .delimiter,
+            .semicolon => .delimiter,
 
             // literal
             .number => .literal,

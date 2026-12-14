@@ -88,11 +88,7 @@ const Parser = struct {
 
     pub fn consume(self: *Parser) Token.Index {
         const i = self.token_index;
-
-        if (!self.isEof()) {
-            self.token_index += 1;
-        }
-
+        self.token_index += 1;
         return i;
     }
 

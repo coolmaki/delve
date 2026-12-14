@@ -45,13 +45,6 @@ pub const AbstractSyntaxTree = struct {
     pub fn addNode(self: *AbstractSyntaxTree, node: Node) !Node.Index {
         const i = self.nodes.len;
         try self.nodes.append(self.gpa, node);
-
-        // TODO: remove once parsing works
-        const token = self.tokens.get(node.token);
-        const token_str = self.source[token.start..token.end];
-        // end of todo
-
-        std.debug.print("{s}:{s}\n", .{ @tagName(node.kind), token_str });
         return @intCast(i);
     }
 
