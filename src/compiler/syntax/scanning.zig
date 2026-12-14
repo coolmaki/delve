@@ -3,20 +3,20 @@ const tokens = @import("tokens.zig");
 const Token = tokens.Token;
 const TokenKind = tokens.Kind;
 const AbstractSyntaxTree = @import("ast.zig").AbstractSyntaxTree;
+const errors = @import("errors.zig");
+const SyntaxErrorKind = errors.SyntaxErrorKind;
+const SyntaxError = errors.SyntaxError;
 
 pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
-    var scanner = Scanner.init(ast.source);
+    var scanner = Scanner.init(ast, ast.source);
     while (true) {
-        const token = scanner.next();
-
-        const skip = switch (token.kind) {
-            .special => |s| switch (s) {
-                .eof => false,
-                else => true,
-            },
-            .@"error" => true,
-            else => false,
+        const token = scanner.next() catch |e| {
+            const details = SyntaxError{ .kind = e, .token = scanner.start.index };
+            try ast.errors.append(ast.gpa, details);
+            continue;
         };
+
+        const skip = token.kind != .eof and token.kind.category() == .special;
 
         if (skip) {
             continue;
@@ -28,15 +28,7 @@ pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
             token.debug(ast.source);
         }
 
-        const is_eof = switch (token.kind) {
-            .special => |s| switch (s) {
-                .eof => true,
-                else => false,
-            },
-            else => false,
-        };
-
-        if (is_eof) {
+        if (token.kind == .eof) {
             break;
         }
     }
@@ -68,12 +60,14 @@ const ScannerPosition = struct {
 };
 
 const Scanner = struct {
+    ast: *AbstractSyntaxTree,
     source: []const u8,
     start: ScannerPosition,
     current: ScannerPosition,
 
-    pub fn init(source: []const u8) Scanner {
+    pub fn init(ast: *AbstractSyntaxTree, source: []const u8) Scanner {
         return Scanner{
+            .ast = ast,
             .source = source,
             .start = ScannerPosition.init(),
             .current = ScannerPosition.init(),
@@ -84,28 +78,28 @@ const Scanner = struct {
         return self.current.index >= self.source.len;
     }
 
-    pub fn next(self: *Scanner) Token {
+    pub fn next(self: *Scanner) SyntaxErrorKind!Token {
         self.start = self.current;
 
         if (self.isAtEnd()) {
-            return self.token(.{ .special = .eof });
+            return self.token(.eof);
         }
 
         const c = self.consume();
 
         return switch (c) {
-            '(' => self.token(.{ .delimiter = .l_paren }),
-            ')' => self.token(.{ .delimiter = .r_paren }),
-            ';' => self.token(.{ .delimiter = .semicolon }),
-            '+' => self.token(.{ .operator = .plus }),
-            '-' => self.token(.{ .operator = .minus }),
-            '*' => self.token(.{ .operator = .star }),
-            '/' => self.token(.{ .operator = .slash }),
-            '%' => self.token(.{ .operator = .percent }),
-            '=' => self.token(.{ .operator = .eq }),
-            ' ' => self.token(.{ .special = .space }),
-            '\n' => self.token(.{ .special = .newline }),
-            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.token(.{ .@"error" = TokenKind.Error.UnknownCharacter }),
+            '(' => self.token(.l_paren),
+            ')' => self.token(.r_paren),
+            ';' => self.token(.semicolon),
+            '+' => self.token(.plus),
+            '-' => self.token(.minus),
+            '*' => self.token(.star),
+            '/' => self.token(.slash),
+            '%' => self.token(.percent),
+            '=' => self.token(.eq),
+            ' ' => self.token(.space),
+            '\n' => self.token(.newline),
+            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else SyntaxErrorKind.UnexpectedCharacter,
         };
     }
 
@@ -125,7 +119,7 @@ const Scanner = struct {
         return self.token(kind);
     }
 
-    fn scanString(self: *Scanner) Token {
+    fn scanString(self: *Scanner) SyntaxErrorKind!Token {
         while (!self.isAtEnd()) {
             const c = self.peek(0);
 
@@ -136,11 +130,11 @@ const Scanner = struct {
             _ = self.consume();
 
             if (c == '"') {
-                return self.token(.{ .literal = .string });
+                return self.token(.string);
             }
         }
 
-        return self.token(.{ .@"error" = TokenKind.Error.UnterminatedString });
+        return SyntaxErrorKind.UnterminatedString;
     }
 
     fn scanNumber(self: *Scanner) Token {
@@ -171,7 +165,7 @@ const Scanner = struct {
             }
         }
 
-        return self.token(.{ .literal = .number });
+        return self.token(.number);
     }
 
     fn token(self: Scanner, kind: TokenKind) Token {

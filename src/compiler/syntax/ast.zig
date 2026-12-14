@@ -70,29 +70,51 @@ pub const Node = struct {
     pub const Index = u32;
 };
 
-const NodeKindTag = enum {
-    program,
-    expression,
-    statement,
-};
+pub const NodeKind = enum {
+    //program
+    root,
 
-const NodeKind = union(NodeKindTag) {
-    program,
-    expression: Expression,
-    statement: Statement,
-};
-
-const Expression = enum {
+    // statement
     assign,
-    grouping,
-    literal,
-    unary,
-    variable,
-};
-
-const Statement = enum {
     print,
-    val,
+
+    // expression
+    add,
+    sub,
+    mul,
+    div,
+    mod,
+    group,
+    negate,
+    int_literal,
+    variable,
+
+    pub const Category = enum {
+        program,
+        statement,
+        expression,
+    };
+
+    pub fn category(self: NodeKind) Category {
+        return switch (self) {
+            .root => .program,
+
+            // statement
+            .assign => .statement,
+            .print => .statement,
+
+            // expression
+            .add => .expression,
+            .sub => .expression,
+            .mul => .expression,
+            .div => .expression,
+            .mod => .expression,
+            .group => .expression,
+            .negate => .expression,
+            .int_literal => .expression,
+            .variable => .expression,
+        };
+    }
 };
 
 pub const ExtraRange = struct {

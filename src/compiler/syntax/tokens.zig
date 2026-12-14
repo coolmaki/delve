@@ -17,98 +17,138 @@ pub const Token = struct {
         const value = source[self.start..self.end];
 
         switch (self.kind) {
-            .keyword => |kw| std.debug.print("(ln{d}, col{d}) {s} <{s}:{s}>\n", .{ self.line, self.column, value, @tagName(self.kind), @tagName(kw) }),
-            .literal => |lit| std.debug.print("(ln{d}, col{d}) {s} <{s}:{s}>\n", .{ self.line, self.column, value, @tagName(self.kind), @tagName(lit) }),
-            .special => |spc| std.debug.print("(ln{d}, col{d}) {s} <{s}:{s}>\n", .{ self.line, self.column, value, @tagName(self.kind), @tagName(spc) }),
-            else => std.debug.print("(ln{d}, col{d}) {s} <{s}>\n", .{ self.line, self.column, value, @tagName(self.kind) }),
+            .identifier => std.debug.print("(ln{d}, col{d}) {s} <{s}>\n", .{ self.line, self.column, value, @tagName(self.kind) }),
+            else => std.debug.print("(ln{d}, col{d}) {s} <{s}:{s}>\n", .{ self.line, self.column, value, @tagName(self.kind.category()), @tagName(self.kind) }),
         }
     }
 };
 
-pub const Kind = union(enum) {
-    keyword: Keyword,
-    operator: Operator,
-    delimiter: Delimiter,
-    literal: Literal,
+pub const Kind = enum {
     identifier,
-    special: Special,
-    @"error": Error,
 
-    pub const Keyword = enum {
-        print,
-        val,
+    // keyword
+    print,
+    val,
+
+    // operator - arithmetic
+    plus,
+    minus,
+    star,
+    slash,
+    percent,
+
+    // operator - assignment
+    eq,
+    // operator - other
+    dot,
+
+    // delimiter
+    l_paren,
+    r_paren,
+    semicolon,
+
+    // literal
+    number,
+    string,
+
+    //special
+    space,
+    indent,
+    newline,
+    eof,
+
+    pub const Category = enum {
+        keyword,
+        operator,
+        delimiter,
+        literal,
+        identifier,
+        special,
     };
 
-    pub const Operator = enum {
-        // arithmetic
-        plus,
-        minus,
-        star,
-        slash,
-        percent,
-        // assignment
-        eq,
-        // other
-        dot,
+    pub const OperatorCategory = enum {
+        arithmetic,
+        assignment,
+        other,
+        invalid,
     };
 
-    pub const Delimiter = enum {
-        l_paren,
-        r_paren,
-        semicolon,
-    };
-
-    pub const Literal = enum {
-        number,
-    };
-
-    pub const Special = enum {
-        space,
-        indent,
-        newline,
-        eof,
-    };
-
-    pub const Error = error{
-        UnterminatedString,
-        UnknownCharacter,
-    };
-
-    pub fn equals(self: Kind, other: Kind) bool {
+    pub fn category(self: Kind) Category {
         return switch (self) {
-            .keyword => |a| switch (other) {
-                .keyword => |b| a == b,
-                else => false,
-            },
-            .operator => |a| switch (other) {
-                .operator => |b| a == b,
-                else => false,
-            },
-            .delimiter => |a| switch (other) {
-                .delimiter => |b| a == b,
-                else => false,
-            },
-            .literal => |a| switch (other) {
-                .literal => |b| a == b,
-                else => false,
-            },
-            .identifier => switch (other) {
-                .identifier => true,
-                else => false,
-            },
-            .special => |a| switch (other) {
-                .special => |b| a == b,
-                else => false,
-            },
-            .@"error" => |a| switch (other) {
-                .@"error" => |b| a == b,
-                else => false,
-            },
+            .identifier => .identifier,
+
+            // keyword
+            .print => .keyword,
+            .val => .keyword,
+
+            // operator - arithmetic
+            .plus => .operator,
+            .minus => .operator,
+            .star => .operator,
+            .slash => .operator,
+            .percent => .operator,
+
+            // operator - assignment
+            .eq => .operator,
+            // operator - other
+            .dot => .operator,
+
+            // delimiter
+            .l_paren => .operator,
+            .r_paren => .operator,
+            .semicolon => .operator,
+
+            // literal
+            .number => .literal,
+            .string => .literal,
+
+            //special
+            .space => .special,
+            .indent => .special,
+            .newline => .special,
+            .eof => .special,
+        };
+    }
+
+    pub fn operatorCategory(self: Kind) OperatorCategory {
+        return switch (self) {
+            .identifier => .invalid,
+
+            // keyword
+            .print => .invalid,
+            .val => .invalid,
+
+            // operator - arithmetic
+            .plus => .arithmetic,
+            .minus => .arithmetic,
+            .star => .arithmetic,
+            .slash => .arithmetic,
+            .percent => .arithmetic,
+
+            // operator - assignment
+            .eq => .assignment,
+            // operator - other
+            .dot => .other,
+
+            // delimiter
+            .l_paren => .invalid,
+            .r_paren => .invalid,
+            .semicolon => .invalid,
+
+            // literal
+            .number => .invalid,
+            .string => .invalid,
+
+            //special
+            .space => .invalid,
+            .indent => .invalid,
+            .newline => .invalid,
+            .eof => .invalid,
         };
     }
 };
 
 const kw_lookup = std.StaticStringMap(Kind).initComptime(.{
-    .{ "print", Kind{ .keyword = .print } },
-    .{ "val", Kind{ .keyword = .val } },
+    .{ "print", Kind.print },
+    .{ "val", Kind.val },
 });
