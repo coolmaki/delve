@@ -17,5 +17,5 @@ pub fn main(init: std.process.Init) !void {
     defer ast.deinit();
 
     try scanning.tokenize(&ast, false);
-    try parsing.parse(&ast);
+    try parsing.parse(&ast, true);
 }

@@ -73,6 +73,39 @@ pub const Kind = union(enum) {
         UnterminatedString,
         UnknownCharacter,
     };
+
+    pub fn equals(self: Kind, other: Kind) bool {
+        return switch (self) {
+            .keyword => |a| switch (other) {
+                .keyword => |b| a == b,
+                else => false,
+            },
+            .operator => |a| switch (other) {
+                .operator => |b| a == b,
+                else => false,
+            },
+            .delimiter => |a| switch (other) {
+                .delimiter => |b| a == b,
+                else => false,
+            },
+            .literal => |a| switch (other) {
+                .literal => |b| a == b,
+                else => false,
+            },
+            .identifier => switch (other) {
+                .identifier => true,
+                else => false,
+            },
+            .special => |a| switch (other) {
+                .special => |b| a == b,
+                else => false,
+            },
+            .@"error" => |a| switch (other) {
+                .@"error" => |b| a == b,
+                else => false,
+            },
+        };
+    }
 };
 
 const kw_lookup = std.StaticStringMap(Kind).initComptime(.{

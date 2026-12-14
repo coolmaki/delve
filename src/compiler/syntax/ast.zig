@@ -1,6 +1,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Token = @import("tokens.zig").Token;
+const SyntaxError = @import("errors.zig").SyntaxError;
 
 pub const AbstractSyntaxTree = struct {
     gpa: Allocator,
@@ -8,6 +9,7 @@ pub const AbstractSyntaxTree = struct {
     tokens: std.MultiArrayList(Token),
     nodes: std.MultiArrayList(Node),
     extra: std.ArrayList(Node.Index),
+    errors: std.ArrayList(SyntaxError),
 
     pub fn initCopy(gpa: Allocator, source: []const u8) !AbstractSyntaxTree {
         return AbstractSyntaxTree{
@@ -16,6 +18,7 @@ pub const AbstractSyntaxTree = struct {
             .tokens = .empty,
             .nodes = .empty,
             .extra = .empty,
+            .errors = .empty,
         };
     }
 
@@ -26,6 +29,7 @@ pub const AbstractSyntaxTree = struct {
             .tokens = .empty,
             .nodes = .empty,
             .extra = .empty,
+            .errors = .empty,
         };
     }
 
@@ -34,12 +38,20 @@ pub const AbstractSyntaxTree = struct {
         self.tokens.deinit(self.gpa);
         self.nodes.deinit(self.gpa);
         self.extra.deinit(self.gpa);
+        self.errors.deinit(self.gpa);
         self.* = undefined;
     }
 
     pub fn addNode(self: *AbstractSyntaxTree, node: Node) !Node.Index {
         const i = self.nodes.len;
         try self.nodes.append(self.gpa, node);
+
+        // TODO: remove once parsing works
+        const token = self.tokens.get(node.token);
+        const token_str = self.source[token.start..token.end];
+        // end of todo
+
+        std.debug.print("{s}:{s}\n", .{ @tagName(node.kind), token_str });
         return @intCast(i);
     }
 
@@ -83,7 +95,7 @@ const Statement = enum {
     val,
 };
 
-const ExtraRange = struct {
+pub const ExtraRange = struct {
     start: u32,
     len: u32,
 };
