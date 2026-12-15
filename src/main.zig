@@ -2,6 +2,7 @@ const std = @import("std");
 const AbstractSyntaxTree = @import("compiler/syntax/ast.zig").AbstractSyntaxTree;
 const scanning = @import("compiler/syntax/scanning.zig");
 const parsing = @import("compiler/syntax/parsing.zig");
+const Runtime = @import("compiler/eval.zig").Runtime;
 
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
@@ -17,5 +18,10 @@ pub fn main(init: std.process.Init) !void {
     defer ast.deinit();
 
     try scanning.tokenize(&ast, false);
-    try parsing.parse(&ast, true);
+    try parsing.parse(&ast, false);
+    ast.printErrors();
+
+    var rt = Runtime.init(init.gpa);
+    defer rt.deinit();
+    try rt.eval(&ast);
 }

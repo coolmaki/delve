@@ -7,8 +7,9 @@ pub const AbstractSyntaxTree = struct {
     gpa: Allocator,
     source: []const u8,
     tokens: std.MultiArrayList(Token),
+    root: NodeRange,
     nodes: std.MultiArrayList(Node),
-    extra: std.ArrayList(Node.Index),
+    node_references: std.ArrayList(Node.Index),
     errors: std.ArrayList(SyntaxError),
 
     pub fn initCopy(gpa: Allocator, source: []const u8) !AbstractSyntaxTree {
@@ -16,8 +17,9 @@ pub const AbstractSyntaxTree = struct {
             .gpa = gpa,
             .source = try gpa.dupe(u8, source),
             .tokens = .empty,
+            .root = .{ .start = 0, .len = 0 },
             .nodes = .empty,
-            .extra = .empty,
+            .node_references = .empty,
             .errors = .empty,
         };
     }
@@ -27,8 +29,9 @@ pub const AbstractSyntaxTree = struct {
             .gpa = gpa,
             .source = source,
             .tokens = .empty,
+            .root = .{ .start = 0, .len = 0 },
             .nodes = .empty,
-            .extra = .empty,
+            .node_references = .empty,
             .errors = .empty,
         };
     }
@@ -37,7 +40,7 @@ pub const AbstractSyntaxTree = struct {
         self.gpa.free(self.source);
         self.tokens.deinit(self.gpa);
         self.nodes.deinit(self.gpa);
-        self.extra.deinit(self.gpa);
+        self.node_references.deinit(self.gpa);
         self.errors.deinit(self.gpa);
         self.* = undefined;
     }
@@ -48,25 +51,30 @@ pub const AbstractSyntaxTree = struct {
         return @intCast(i);
     }
 
-    pub fn addNodeReferences(self: *AbstractSyntaxTree, references: []const Node.Index) !ExtraRange {
-        const start = self.extra.items.len;
-        try self.extra.appendSlice(self.gpa, references);
+    pub fn addNodeReferences(self: *AbstractSyntaxTree, references: []const Node.Index) !NodeRange {
+        const start = self.node_references.items.len;
+        try self.node_references.appendSlice(self.gpa, references);
         return .{ .start = @intCast(start), .len = @intCast(references.len) };
+    }
+
+    pub fn printErrors(self: AbstractSyntaxTree) void {
+        for (self.errors.items) |e| {
+            const token = self.tokens.get(e.token);
+            const token_src = self.source[token.start..token.end];
+            std.debug.print("{} (ln{d},col{d}): {s}\n", .{ e.kind, token.line, token.column, token_src });
+        }
     }
 };
 
 pub const Node = struct {
     token: Token.Index,
     kind: NodeKind,
-    children: ExtraRange,
+    children: NodeRange,
 
     pub const Index = u32;
 };
 
 pub const NodeKind = enum {
-    //program
-    root,
-
     // statement
     assign,
     print,
@@ -83,15 +91,12 @@ pub const NodeKind = enum {
     variable,
 
     pub const Category = enum {
-        program,
         statement,
         expression,
     };
 
     pub fn category(self: NodeKind) Category {
         return switch (self) {
-            .root => .program,
-
             // statement
             .assign => .statement,
             .print => .statement,
@@ -110,7 +115,7 @@ pub const NodeKind = enum {
     }
 };
 
-pub const ExtraRange = struct {
+pub const NodeRange = struct {
     start: u32,
     len: u32,
 };

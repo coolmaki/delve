@@ -5,7 +5,7 @@ const SyntaxErrorKind = errors.SyntaxErrorKind;
 const SyntaxError = errors.SyntaxError;
 const Node = @import("ast.zig").Node;
 const NodeKind = @import("ast.zig").NodeKind;
-const ExtraRange = @import("ast.zig").ExtraRange;
+const NodeRange = @import("ast.zig").NodeRange;
 const tokens = @import("tokens.zig");
 const Token = tokens.Token;
 const TokenKind = tokens.Kind;
@@ -13,16 +13,15 @@ const TokenKind = tokens.Kind;
 pub fn parse(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
     var parser = Parser.init(ast);
     defer parser.deinit();
-    parser.parseRoot() catch {
-        for (ast.errors.items) |e| {
-            const token = ast.tokens.get(e.token);
-            const token_str = ast.source[token.start..token.end];
-            std.debug.print("{}: \"{s}\"\n", .{ e.kind, token_str });
-        }
-    };
+    parser.parseRoot() catch {};
 
     if (debug) {
-        parser.printNode(0);
+        const root_start = ast.root.start;
+        const root_end = root_start + ast.root.len;
+        for (root_start..root_end) |i| {
+            const node = ast.node_references.items[i];
+            parser.printNode(node, 0);
+        }
     }
 }
 
@@ -47,17 +46,26 @@ const Parser = struct {
     token_index: u32,
     scratch: std.ArrayList(Node.Index),
 
-    fn printNode(self: *Parser, node_index: Node.Index) void {
+    fn printNode(self: *Parser, node_index: Node.Index, depth: u8) void {
         const node = self.ast.nodes.get(node_index);
         const token = self.ast.tokens.get(node.token);
         const token_str = self.ast.source[token.start..token.end];
-        std.debug.print("{s}:({s})\n", .{ @tagName(node.kind), token_str });
+
+        switch (depth) {
+            0 => std.debug.print("{s}:({s})\n", .{ @tagName(node.kind), token_str }),
+            1 => std.debug.print("  {s}:({s})\n", .{ @tagName(node.kind), token_str }),
+            2 => std.debug.print("    {s}:({s})\n", .{ @tagName(node.kind), token_str }),
+            3 => std.debug.print("      {s}:({s})\n", .{ @tagName(node.kind), token_str }),
+            4 => std.debug.print("        {s}:({s})\n", .{ @tagName(node.kind), token_str }),
+            else => std.debug.print("          {s}:({s})\n", .{ @tagName(node.kind), token_str }),
+        }
+
         if (node.children.len > 0) {
             const children_start = node.children.start;
             const children_end = children_start + node.children.len;
-            const children = self.ast.extra.items[children_start..children_end];
+            const children = self.ast.node_references.items[children_start..children_end];
             for (children) |i| {
-                self.printNode(i);
+                self.printNode(i, depth + 1);
             }
         }
     }
@@ -79,7 +87,10 @@ const Parser = struct {
     }
 
     pub fn peek(self: *const Parser) TokenKind {
-        return self.ast.tokens.items(.kind)[self.token_index];
+        return if (self.token_index < self.ast.tokens.len)
+            self.ast.tokens.items(.kind)[self.token_index]
+        else
+            .eof;
     }
 
     pub fn isEof(self: *const Parser) bool {
@@ -87,9 +98,17 @@ const Parser = struct {
     }
 
     pub fn consume(self: *Parser) Token.Index {
-        const i = self.token_index;
-        self.token_index += 1;
-        return i;
+        const current = self.token_index;
+
+        while (self.token_index < self.ast.tokens.len) {
+            self.token_index += 1;
+            const token = self.peek();
+            if (token.category() != .special) {
+                break;
+            }
+        }
+
+        return current;
     }
 
     pub fn consumeIfEqual(self: *Parser, kind: TokenKind) ?Token.Index {
@@ -108,18 +127,13 @@ const Parser = struct {
         return kind;
     }
 
-    const ChildrenResult = struct {
-        token: Token.Index,
-        range: ExtraRange,
-    };
-
-    fn parseChildren(self: *Parser, parsers: anytype) !ChildrenResult {
+    fn parseNode(self: *Parser, kind: NodeKind, steps: anytype) !Node.Index {
         const scratch_top = self.scratch.items.len;
         defer self.scratch.shrinkRetainingCapacity(scratch_top);
 
         var main_token: Token.Index = 0;
 
-        inline for (parsers) |parse_step| {
+        inline for (steps) |parse_step| {
             switch (parse_step) {
                 .consume_main_token => |token| {
                     if (self.consumeIfEqual(token)) |i| {
@@ -145,21 +159,18 @@ const Parser = struct {
             }
         }
 
-        const children = try self.ast.addNodeReferences(self.scratch.items[scratch_top..]);
+        const references = try self.ast.addNodeReferences(self.scratch.items[scratch_top..]);
 
-        return ChildrenResult{
+        const node = Node{
             .token = main_token,
-            .range = children,
+            .kind = kind,
+            .children = references,
         };
+
+        return try self.ast.addNode(node);
     }
 
     fn parseRoot(self: *Parser) SyntaxErrorKind!void {
-        const root = try self.ast.addNode(.{
-            .token = 0,
-            .kind = .root,
-            .children = .{ .start = 0, .len = 0 },
-        });
-
         const scratch_top = self.scratch.items.len;
         defer self.scratch.shrinkRetainingCapacity(scratch_top);
 
@@ -168,9 +179,7 @@ const Parser = struct {
             try self.addToScratch(statement);
         }
 
-        const root_children = try self.ast.addNodeReferences(self.scratch.items[scratch_top..]);
-
-        self.ast.nodes.items(.children)[@intCast(root)] = root_children;
+        self.ast.root = try self.ast.addNodeReferences(self.scratch.items[scratch_top..]);
     }
 
     fn parseStatement(self: *Parser) SyntaxErrorKind!Node.Index {
@@ -182,37 +191,21 @@ const Parser = struct {
     }
 
     fn parseAssignment(self: *Parser) SyntaxErrorKind!Node.Index {
-        const result = try self.parseChildren(.{
+        return try self.parseNode(.assign, .{
             ParseStep{ .consume_token = .val },
             ParseStep{ .consume_main_token = .identifier },
             ParseStep{ .consume_token = .eq },
             ParseStep{ .parse_node = &parseExpression },
             ParseStep{ .consume_token = .semicolon },
         });
-
-        const node = Node{
-            .token = result.token,
-            .kind = .assign,
-            .children = result.range,
-        };
-
-        return self.ast.addNode(node);
     }
 
     fn parsePrint(self: *Parser) SyntaxErrorKind!Node.Index {
-        const result = try self.parseChildren(.{
+        return try self.parseNode(.print, .{
             ParseStep{ .consume_main_token = .print },
             ParseStep{ .parse_node = &parseExpression },
             ParseStep{ .consume_token = .semicolon },
         });
-
-        const node = Node{
-            .token = result.token,
-            .kind = .print,
-            .children = result.range,
-        };
-
-        return self.ast.addNode(node);
     }
 
     fn parseExpression(self: *Parser) SyntaxErrorKind!Node.Index {
@@ -229,21 +222,13 @@ const Parser = struct {
     }
 
     fn parseExpressionWithOp(self: *Parser, left: Node.Index, op: TokenKind, kind: NodeKind) SyntaxErrorKind!Node.Index {
-        const result = try self.parseChildren(.{
+        const node = try self.parseNode(kind, .{
             ParseStep{ .add_left = left },
             ParseStep{ .consume_main_token = op },
             ParseStep{ .parse_node = &parseTerm },
         });
 
-        const node = Node{
-            .token = result.token,
-            .kind = kind,
-            .children = result.range,
-        };
-
-        const inner_left = try self.ast.addNode(node);
-
-        return self.parseExpressionRecursive(inner_left);
+        return self.parseExpressionRecursive(node);
     }
 
     fn parseTerm(self: *Parser) SyntaxErrorKind!Node.Index {
@@ -261,83 +246,38 @@ const Parser = struct {
     }
 
     fn parseTermWithOp(self: *Parser, left: Node.Index, op: TokenKind, kind: NodeKind) SyntaxErrorKind!Node.Index {
-        const result = try self.parseChildren(.{
+        const node = try self.parseNode(kind, .{
             ParseStep{ .add_left = left },
             ParseStep{ .consume_main_token = op },
             ParseStep{ .parse_node = &parseUnary },
         });
 
-        const node = Node{
-            .token = result.token,
-            .kind = kind,
-            .children = result.range,
-        };
-
-        const inner_left = try self.ast.addNode(node);
-
-        return self.parseTermRecursive(inner_left);
+        return self.parseTermRecursive(node);
     }
 
     fn parseGroup(self: *Parser) SyntaxErrorKind!Node.Index {
-        const result = try self.parseChildren(.{
+        return try self.parseNode(.group, .{
             ParseStep{ .consume_main_token = .l_paren },
             ParseStep{ .parse_node = &parseExpression },
             ParseStep{ .consume_token = .r_paren },
         });
-
-        const node = Node{
-            .token = result.token,
-            .kind = .group,
-            .children = result.range,
-        };
-
-        return self.ast.addNode(node);
     }
 
     fn parseUnary(self: *Parser) SyntaxErrorKind!Node.Index {
-        const next = self.peek();
-
-        if (next != TokenKind.minus) {
-            return self.parsePrimary();
-        }
-
-        const result = try self.parseChildren(.{
-            ParseStep{ .consume_main_token = .minus },
-            ParseStep{ .parse_node = &parsePrimary },
-        });
-
-        const node = Node{
-            .token = result.token,
-            .kind = .negate,
-            .children = result.range,
+        return switch (self.peek()) {
+            .minus => self.parseNode(.negate, .{
+                ParseStep{ .consume_main_token = .minus },
+                ParseStep{ .parse_node = &parsePrimary },
+            }),
+            else => self.parsePrimary(),
         };
-
-        return self.ast.addNode(node);
     }
 
     fn parsePrimary(self: *Parser) SyntaxErrorKind!Node.Index {
         return switch (self.peek()) {
             .l_paren => self.parseGroup(),
-            .identifier => {
-                const token = self.consume();
-                const node = Node{
-                    .token = token,
-                    .kind = .variable,
-                    .children = .{ .start = 0, .len = 0 },
-                };
-
-                return self.ast.addNode(node);
-            },
-            .number => {
-                const token = self.consume();
-                const node = Node{
-                    .token = token,
-                    .kind = .int_literal,
-                    .children = .{ .start = 0, .len = 0 },
-                };
-
-                return self.ast.addNode(node);
-            },
+            .identifier => self.parseNode(.variable, .{ParseStep{ .consume_main_token = .identifier }}),
+            .number => self.parseNode(.int_literal, .{ParseStep{ .consume_main_token = .number }}),
             else => self.fail(SyntaxErrorKind.UnexpectedToken),
         };
     }

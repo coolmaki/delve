@@ -51,11 +51,12 @@ pub const Kind = enum {
     number,
     string,
 
-    //special
+    // special
     space,
     indent,
     newline,
     eof,
+    invalid,
 
     pub const Category = enum {
         keyword,
@@ -107,6 +108,7 @@ pub const Kind = enum {
             .indent => .special,
             .newline => .special,
             .eof => .special,
+            .invalid => .special,
         };
     }
 
@@ -144,6 +146,7 @@ pub const Kind = enum {
             .indent => .invalid,
             .newline => .invalid,
             .eof => .invalid,
+            .invalid => .invalid,
         };
     }
 };

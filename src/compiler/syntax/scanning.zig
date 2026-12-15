@@ -10,17 +10,7 @@ const SyntaxError = errors.SyntaxError;
 pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
     var scanner = Scanner.init(ast, ast.source);
     while (true) {
-        const token = scanner.next() catch |e| {
-            const details = SyntaxError{ .kind = e, .token = scanner.start.index };
-            try ast.errors.append(ast.gpa, details);
-            continue;
-        };
-
-        const skip = token.kind != .eof and token.kind.category() == .special;
-
-        if (skip) {
-            continue;
-        }
+        const token = try scanner.next();
 
         try ast.tokens.append(ast.gpa, token);
 
@@ -78,7 +68,7 @@ const Scanner = struct {
         return self.current.index >= self.source.len;
     }
 
-    pub fn next(self: *Scanner) SyntaxErrorKind!Token {
+    pub fn next(self: *Scanner) !Token {
         self.start = self.current;
 
         if (self.isAtEnd()) {
@@ -99,8 +89,17 @@ const Scanner = struct {
             '=' => self.token(.eq),
             ' ' => self.token(.space),
             '\n' => self.token(.newline),
-            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else SyntaxErrorKind.UnexpectedCharacter,
+            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.err(SyntaxErrorKind.UnexpectedCharacter),
         };
+    }
+
+    fn fail(self: *Scanner, e: SyntaxErrorKind) !void {
+        const diagnostic = SyntaxError{
+            .kind = e,
+            .token = @intCast(self.ast.tokens.len),
+        };
+
+        try self.ast.errors.append(self.ast.gpa, diagnostic);
     }
 
     fn scanIdentifierOrKeyword(self: *Scanner) Token {
@@ -119,7 +118,7 @@ const Scanner = struct {
         return self.token(kind);
     }
 
-    fn scanString(self: *Scanner) SyntaxErrorKind!Token {
+    fn scanString(self: *Scanner) !Token {
         while (!self.isAtEnd()) {
             const c = self.peek(0);
 
@@ -134,7 +133,7 @@ const Scanner = struct {
             }
         }
 
-        return SyntaxErrorKind.UnterminatedString;
+        return self.err(SyntaxErrorKind.UnterminatedString);
     }
 
     fn scanNumber(self: *Scanner) Token {
@@ -176,6 +175,11 @@ const Scanner = struct {
             .line = self.start.line,
             .column = self.start.column,
         };
+    }
+
+    fn err(self: *Scanner, e: SyntaxErrorKind) !Token {
+        try self.fail(e);
+        return self.token(.invalid);
     }
 
     fn tokenIfNextEqual(self: *Scanner, c: u8, a: TokenKind, b: TokenKind) Token {
