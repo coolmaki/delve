@@ -1,39 +1,86 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const AbstractSyntaxTree = @import("syntax/ast.zig").AbstractSyntaxTree;
-const Node = @import("syntax/ast.zig").Node;
-const NodeKind = @import("syntax/ast.zig").NodeKind;
-const Token = @import("syntax/tokens.zig").Token;
-const TokenKind = @import("syntax/tokens.zig").Kind;
+const AbstractSyntaxTree = @import("../compiler/syntax/ast.zig").AbstractSyntaxTree;
+const Node = @import("../compiler/syntax/ast.zig").Node;
+const NodeKind = @import("../compiler/syntax/ast.zig").NodeKind;
+const Token = @import("../compiler/syntax/tokens.zig").Token;
+const TokenKind = @import("../compiler/syntax/tokens.zig").Kind;
+const tokenize = @import("../compiler/syntax/scanning.zig").tokenize;
+const parseExpression = @import("../compiler/syntax/parsing.zig").parseSingleExpression;
 
-pub const Runtime = struct {
+pub const Repl = struct {
     gpa: Allocator,
+    io: std.Io,
     vars: std.StringHashMap(i32),
 
-    pub fn init(gpa: Allocator) Runtime {
-        return Runtime{
+    pub fn init(gpa: Allocator, io: std.Io) Repl {
+        return Repl{
             .gpa = gpa,
+            .io = io,
             .vars = std.StringHashMap(i32).init(gpa),
         };
     }
 
-    pub fn deinit(self: *Runtime) void {
+    pub fn deinit(self: *Repl) void {
         self.vars.deinit();
         self.* = undefined;
     }
 
-    pub fn eval(self: *Runtime, ast: *AbstractSyntaxTree) RuntimeError!void {
-        const start = ast.root.start;
-        const end = start + ast.root.len;
-        for (start..end) |ref| {
-            const i = ast.node_references.items[ref];
-            const node = ast.nodes.get(i);
-            _ = try self.evalNode(ast, node);
+    pub fn start(self: *Repl) !void {
+        var stdin_buf: [4096]u8 = undefined;
+        var stdin_reader = std.Io.File.stdout().reader(self.io, &stdin_buf);
+        const stdin = &stdin_reader.interface;
+
+        var stdout_buf: [1024]u8 = undefined;
+        var stdout_writer = std.Io.File.stdout().writer(self.io, &stdout_buf);
+        const stdout = &stdout_writer.interface;
+
+        while (true) {
+            try stdout.writeAll("> ");
+            try stdout.flush();
+
+            const raw = stdin.takeDelimiterInclusive('\n') catch |err| switch (err) {
+                error.EndOfStream => {
+                    try stdout.writeAll("\n");
+                    try stdout.flush();
+                    return;
+                },
+                error.StreamTooLong => {
+                    std.debug.print("error: line too long\n", .{});
+                    return err;
+                },
+                else => return err,
+            };
+
+            const line = std.mem.trim(u8, raw, " \t\r\n");
+
+            const exit = std.mem.eql(u8, line, "exit") or
+                std.mem.eql(u8, line, "quit");
+
+            if (exit) {
+                break;
+            }
+
+            var ast = try AbstractSyntaxTree.initCopy(self.gpa, line);
+            defer ast.deinit();
+
+            try tokenize(&ast, false);
+            try parseExpression(&ast, false);
+            const expression = ast.nodes.get(ast.root);
+            const result = try self.evaluate(&ast, expression);
+            ast.printErrors();
+            try stdout.print("{d}\n", .{result});
+            try stdout.flush();
         }
     }
 
-    fn evalNode(self: *Runtime, ast: *AbstractSyntaxTree, node: Node) RuntimeError!i32 {
+    fn evaluate(self: *Repl, ast: *AbstractSyntaxTree, node: Node) !i32 {
+        return try self.evalNode(ast, node);
+    }
+
+    fn evalNode(self: *Repl, ast: *AbstractSyntaxTree, node: Node) RuntimeError!i32 {
         return switch (node.kind) {
+            .root => RuntimeError.Unknown,
             .add => try self.evalNodeByRef(ast, node.children.start) + try self.evalNodeByRef(ast, node.children.start + 1),
             .sub => try self.evalNodeByRef(ast, node.children.start) - try self.evalNodeByRef(ast, node.children.start + 1),
             .mul => try self.evalNodeByRef(ast, node.children.start) * try self.evalNodeByRef(ast, node.children.start + 1),
@@ -62,7 +109,7 @@ pub const Runtime = struct {
         };
     }
 
-    fn evalNodeByRef(self: *Runtime, ast: *AbstractSyntaxTree, ref: Node.Index) RuntimeError!i32 {
+    fn evalNodeByRef(self: *Repl, ast: *AbstractSyntaxTree, ref: Node.Index) RuntimeError!i32 {
         const i = ast.node_references.items[ref];
         const node = ast.nodes.get(i);
         return self.evalNode(ast, node);

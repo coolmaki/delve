@@ -7,7 +7,7 @@ pub const AbstractSyntaxTree = struct {
     gpa: Allocator,
     source: []const u8,
     tokens: std.MultiArrayList(Token),
-    root: NodeRange,
+    root: Node.Index,
     nodes: std.MultiArrayList(Node),
     node_references: std.ArrayList(Node.Index),
     errors: std.ArrayList(SyntaxError),
@@ -17,7 +17,7 @@ pub const AbstractSyntaxTree = struct {
             .gpa = gpa,
             .source = try gpa.dupe(u8, source),
             .tokens = .empty,
-            .root = .{ .start = 0, .len = 0 },
+            .root = 0,
             .nodes = .empty,
             .node_references = .empty,
             .errors = .empty,
@@ -29,7 +29,7 @@ pub const AbstractSyntaxTree = struct {
             .gpa = gpa,
             .source = source,
             .tokens = .empty,
-            .root = .{ .start = 0, .len = 0 },
+            .root = 0,
             .nodes = .empty,
             .node_references = .empty,
             .errors = .empty,
@@ -75,6 +75,8 @@ pub const Node = struct {
 };
 
 pub const NodeKind = enum {
+    root,
+
     // statement
     assign,
     print,
@@ -91,12 +93,15 @@ pub const NodeKind = enum {
     variable,
 
     pub const Category = enum {
+        root,
         statement,
         expression,
     };
 
     pub fn category(self: NodeKind) Category {
         return switch (self) {
+            .root => .root,
+
             // statement
             .assign => .statement,
             .print => .statement,

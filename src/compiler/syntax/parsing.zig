@@ -13,11 +13,15 @@ const TokenKind = tokens.Kind;
 pub fn parse(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
     var parser = Parser.init(ast);
     defer parser.deinit();
-    parser.parseRoot() catch {};
+
+    ast.root = parser.parseRoot() catch {
+        return;
+    };
 
     if (debug) {
-        const root_start = ast.root.start;
-        const root_end = root_start + ast.root.len;
+        const root = ast.nodes.get(ast.root);
+        const root_start = root.children.start;
+        const root_end = root_start + root.children.len;
         for (root_start..root_end) |i| {
             const node = ast.node_references.items[i];
             parser.printNode(node, 0);
@@ -25,10 +29,22 @@ pub fn parse(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
     }
 }
 
+pub fn parseSingleExpression(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
+    var parser = Parser.init(ast);
+    defer parser.deinit();
+
+    ast.root = try parser.parseExpression();
+
+    if (debug) {
+        parser.printNode(ast.root, 0);
+    }
+}
+
 const ParseNodeFn = *const fn (*Parser) SyntaxErrorKind!Node.Index;
 
 const ParseStepKind = enum {
     parse_node,
+    parse_node_while,
     consume_main_token,
     consume_token,
     add_left,
@@ -36,6 +52,7 @@ const ParseStepKind = enum {
 
 const ParseStep = union(ParseStepKind) {
     parse_node: ParseNodeFn,
+    parse_node_while: struct { parse_node: ParseNodeFn, terminator: TokenKind },
     consume_main_token: TokenKind,
     consume_token: TokenKind,
     add_left: Token.Index,
@@ -153,6 +170,12 @@ const Parser = struct {
                     const node = try parse_node(self);
                     try self.addToScratch(node);
                 },
+                .parse_node_while => |x| {
+                    while (self.peek() != x.terminator) {
+                        const node = try x.parse_node(self);
+                        try self.addToScratch(node);
+                    }
+                },
                 .add_left => |left| {
                     try self.addToScratch(left);
                 },
@@ -170,16 +193,15 @@ const Parser = struct {
         return try self.ast.addNode(node);
     }
 
-    fn parseRoot(self: *Parser) SyntaxErrorKind!void {
-        const scratch_top = self.scratch.items.len;
-        defer self.scratch.shrinkRetainingCapacity(scratch_top);
+    fn parseRoot(self: *Parser) SyntaxErrorKind!Node.Index {
+        const step = comptime ParseStep{
+            .parse_node_while = .{
+                .parse_node = &parseStatement,
+                .terminator = .eof,
+            },
+        };
 
-        while (!self.isEof()) {
-            const statement = try self.parseStatement();
-            try self.addToScratch(statement);
-        }
-
-        self.ast.root = try self.ast.addNodeReferences(self.scratch.items[scratch_top..]);
+        return self.parseNode(.root, .{step});
     }
 
     fn parseStatement(self: *Parser) SyntaxErrorKind!Node.Index {
