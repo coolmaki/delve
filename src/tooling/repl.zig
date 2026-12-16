@@ -4,7 +4,7 @@ const AbstractSyntaxTree = @import("../compiler/syntax/ast.zig").AbstractSyntaxT
 const Node = @import("../compiler/syntax/ast.zig").Node;
 const NodeKind = @import("../compiler/syntax/ast.zig").NodeKind;
 const Token = @import("../compiler/syntax/tokens.zig").Token;
-const TokenKind = @import("../compiler/syntax/tokens.zig").Kind;
+const TokenKind = @import("../compiler/syntax/tokens.zig").TokenKind;
 const tokenize = @import("../compiler/syntax/scanning.zig").tokenize;
 const parseExpression = @import("../compiler/syntax/parsing.zig").parseSingleExpression;
 
@@ -80,7 +80,7 @@ pub const Repl = struct {
 
     fn evalNode(self: *Repl, ast: *AbstractSyntaxTree, node: Node) RuntimeError!i32 {
         return switch (node.kind) {
-            .root => RuntimeError.Unknown,
+            .program => RuntimeError.Unknown,
             .add => try self.evalNodeByRef(ast, node.children.start) + try self.evalNodeByRef(ast, node.children.start + 1),
             .sub => try self.evalNodeByRef(ast, node.children.start) - try self.evalNodeByRef(ast, node.children.start + 1),
             .mul => try self.evalNodeByRef(ast, node.children.start) * try self.evalNodeByRef(ast, node.children.start + 1),

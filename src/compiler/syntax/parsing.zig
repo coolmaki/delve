@@ -1,20 +1,27 @@
 const std = @import("std");
+
 const AbstractSyntaxTree = @import("ast.zig").AbstractSyntaxTree;
-const errors = @import("errors.zig");
-const SyntaxErrorKind = errors.SyntaxErrorKind;
-const SyntaxError = errors.SyntaxError;
 const Node = @import("ast.zig").Node;
 const NodeKind = @import("ast.zig").NodeKind;
 const NodeRange = @import("ast.zig").NodeRange;
+
+const errors = @import("errors.zig");
+const SyntaxError = errors.SyntaxError;
+const SyntaxErrorDetails = errors.SyntaxErrorDetails;
+
 const tokens = @import("tokens.zig");
 const Token = tokens.Token;
-const TokenKind = tokens.Kind;
+const TokenKind = tokens.TokenKind;
+
+// ------------------------------------------------------------
+// public
+// ------------------------------------------------------------
 
 pub fn parse(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
     var parser = Parser.init(ast);
     defer parser.deinit();
 
-    ast.root = parseRoot(&parser) catch {
+    ast.root = parseProgram(&parser) catch {
         return;
     };
 
@@ -33,22 +40,26 @@ pub fn parseSingleExpression(ast: *AbstractSyntaxTree, comptime debug: bool) !vo
     var parser = Parser.init(ast);
     defer parser.deinit();
 
-    ast.root = try parseAdditiveExpression(&parser);
+    ast.root = try parseAddExpr(&parser);
 
     if (debug) {
         parser.printNode(ast.root, 0);
     }
 }
 
+// ------------------------------------------------------------
+// parser
+// ------------------------------------------------------------
+
 const Parser = struct {
     ast: *AbstractSyntaxTree,
     token_index: u32,
     scratch: std.ArrayList(Node.Index),
 
-    fn printNode(self: *Parser, node_index: Node.Index, depth: u8) void {
-        const node = self.ast.nodes.get(node_index);
-        const token = self.ast.tokens.get(node.token);
-        const token_str = self.ast.source[token.start..token.end];
+    fn printNode(parser: *Parser, node_index: Node.Index, depth: u8) void {
+        const node = parser.ast.nodes.get(node_index);
+        const token = parser.ast.tokens.get(node.token);
+        const token_str = parser.ast.source[token.start..token.end];
 
         switch (depth) {
             0 => std.debug.print("{s}:({s})\n", .{ @tagName(node.kind), token_str }),
@@ -62,9 +73,9 @@ const Parser = struct {
         if (node.children.len > 0) {
             const children_start = node.children.start;
             const children_end = children_start + node.children.len;
-            const children = self.ast.node_references.items[children_start..children_end];
+            const children = parser.ast.node_references.items[children_start..children_end];
             for (children) |i| {
-                self.printNode(i, depth + 1);
+                parser.printNode(i, depth + 1);
             }
         }
     }
@@ -77,31 +88,31 @@ const Parser = struct {
         };
     }
 
-    pub fn deinit(self: *Parser) void {
-        self.scratch.deinit(self.ast.gpa);
+    pub fn deinit(parser: *Parser) void {
+        parser.scratch.deinit(parser.ast.gpa);
     }
 
-    pub fn addToScratch(self: *Parser, node: Node.Index) SyntaxErrorKind!void {
-        self.scratch.append(self.ast.gpa, node) catch return self.fail(SyntaxErrorKind.OutOfMemory);
+    pub fn addToScratch(parser: *Parser, node: Node.Index) SyntaxError!void {
+        parser.scratch.append(parser.ast.gpa, node) catch return parser.fail(SyntaxError.OutOfMemory);
     }
 
-    pub fn peek(self: *const Parser) TokenKind {
-        return if (self.token_index < self.ast.tokens.len)
-            self.ast.tokens.items(.kind)[self.token_index]
+    pub fn peek(parser: *const Parser) TokenKind {
+        return if (parser.token_index < parser.ast.tokens.len)
+            parser.ast.tokens.items(.kind)[parser.token_index]
         else
             .eof;
     }
 
-    pub fn isEof(self: *const Parser) bool {
-        return self.peek() == .eof;
+    pub fn isEof(parser: *const Parser) bool {
+        return parser.peek() == .eof;
     }
 
-    pub fn consume(self: *Parser) Token.Index {
-        const current = self.token_index;
+    pub fn consume(parser: *Parser) Token.Index {
+        const current = parser.token_index;
 
-        while (self.token_index < self.ast.tokens.len) {
-            self.token_index += 1;
-            const token = self.peek();
+        while (parser.token_index < parser.ast.tokens.len) {
+            parser.token_index += 1;
+            const token = parser.peek();
             if (token.category() != .special) {
                 break;
             }
@@ -110,20 +121,24 @@ const Parser = struct {
         return current;
     }
 
-    pub fn consumeIfEqual(self: *Parser, kind: TokenKind) ?Token.Index {
-        return if (self.peek() == kind) self.consume() else null;
+    pub fn consumeIfEqual(parser: *Parser, kind: TokenKind) ?Token.Index {
+        return if (parser.peek() == kind) parser.consume() else null;
     }
 
-    pub fn fail(self: *Parser, kind: SyntaxErrorKind) SyntaxErrorKind {
-        const e = SyntaxError{ .kind = kind, .token = self.consume() };
-        self.ast.errors.append(self.ast.gpa, e) catch unreachable;
+    pub fn fail(parser: *Parser, kind: SyntaxError) SyntaxError {
+        const e = SyntaxErrorDetails{ .kind = kind, .token = parser.consume() };
+        parser.ast.errors.append(parser.ast.gpa, e) catch unreachable;
         return kind;
     }
 };
 
-const ParseNodeFn = *const fn (*Parser) SyntaxErrorKind!Node.Index;
+// ------------------------------------------------------------
+// helpers
+// ------------------------------------------------------------
 
-const ParseStepKind = enum {
+const ParseNodeFn = *const fn (*Parser) SyntaxError!Node.Index;
+
+const ParseStepTag = enum {
     parse_node,
     parse_node_while,
     consume_main_token,
@@ -131,7 +146,7 @@ const ParseStepKind = enum {
     add_left,
 };
 
-const ParseStep = union(ParseStepKind) {
+const ParseStep = union(ParseStepTag) {
     parse_node: ParseNodeFn,
     parse_node_while: struct { parse_node: ParseNodeFn, terminator: TokenKind },
     consume_main_token: TokenKind,
@@ -139,45 +154,45 @@ const ParseStep = union(ParseStepKind) {
     add_left: Token.Index,
 };
 
-fn parseNode(self: *Parser, kind: NodeKind, steps: anytype) !Node.Index {
-    const scratch_top = self.scratch.items.len;
-    defer self.scratch.shrinkRetainingCapacity(scratch_top);
+fn parseNode(parser: *Parser, kind: NodeKind, steps: anytype) !Node.Index {
+    const scratch_top = parser.scratch.items.len;
+    defer parser.scratch.shrinkRetainingCapacity(scratch_top);
 
     var main_token: Token.Index = 0;
 
     inline for (steps) |parse_step| {
         switch (parse_step) {
             .consume_main_token => |token| {
-                if (self.consumeIfEqual(token)) |i| {
+                if (parser.consumeIfEqual(token)) |i| {
                     main_token = i;
                 } else {
-                    return self.fail(SyntaxErrorKind.UnexpectedToken);
+                    return parser.fail(SyntaxError.UnexpectedToken);
                 }
             },
             .consume_token => |token| {
-                if (self.consumeIfEqual(token)) |_| {
+                if (parser.consumeIfEqual(token)) |_| {
                     // token consumed: do nothing
                 } else {
-                    return self.fail(SyntaxErrorKind.UnexpectedToken);
+                    return parser.fail(SyntaxError.UnexpectedToken);
                 }
             },
             .parse_node => |parse_node| {
-                const node = try parse_node(self);
-                try self.addToScratch(node);
+                const node = try parse_node(parser);
+                try parser.addToScratch(node);
             },
             .parse_node_while => |x| {
-                while (self.peek() != x.terminator) {
-                    const node = try x.parse_node(self);
-                    try self.addToScratch(node);
+                while (parser.peek() != x.terminator) {
+                    const node = try x.parse_node(parser);
+                    try parser.addToScratch(node);
                 }
             },
             .add_left => |left| {
-                try self.addToScratch(left);
+                try parser.addToScratch(left);
             },
         }
     }
 
-    const references = try self.ast.addNodeReferences(self.scratch.items[scratch_top..]);
+    const references = try parser.ast.addNodeReferences(parser.scratch.items[scratch_top..]);
 
     const node = Node{
         .token = main_token,
@@ -185,74 +200,12 @@ fn parseNode(self: *Parser, kind: NodeKind, steps: anytype) !Node.Index {
         .children = references,
     };
 
-    return try self.ast.addNode(node);
+    return try parser.ast.addNode(node);
 }
 
-fn parseRoot(parser: *Parser) SyntaxErrorKind!Node.Index {
-    const step = comptime ParseStep{
-        .parse_node_while = .{
-            .parse_node = &parseStatement,
-            .terminator = .eof,
-        },
-    };
+const MapOpFn = *const fn (TokenKind) ?NodeKind;
 
-    return parseNode(parser, .root, .{step});
-}
-
-fn parseStatement(parser: *Parser) SyntaxErrorKind!Node.Index {
-    return try switch (parser.peek()) {
-        .print => parsePrint(parser),
-        .val => parseAssignment(parser),
-        else => parser.fail(SyntaxErrorKind.UnexpectedToken),
-    };
-}
-
-fn parseAssignment(parser: *Parser) SyntaxErrorKind!Node.Index {
-    return try parseNode(parser, .assign, .{
-        ParseStep{ .consume_token = .val },
-        ParseStep{ .consume_main_token = .identifier },
-        ParseStep{ .consume_token = .eq },
-        ParseStep{ .parse_node = &parseAdditiveExpression },
-        ParseStep{ .consume_token = .semicolon },
-    });
-}
-
-fn parsePrint(parser: *Parser) SyntaxErrorKind!Node.Index {
-    return try parseNode(parser, .print, .{
-        ParseStep{ .consume_main_token = .print },
-        ParseStep{ .parse_node = &parseAdditiveExpression },
-        ParseStep{ .consume_token = .semicolon },
-    });
-}
-
-fn parseAdditiveExpression(parser: *Parser) SyntaxErrorKind!Node.Index {
-    return try parseBinaryExpression(parser, mapAdditiveOperator, parseMultiplicativeExpression);
-}
-
-fn parseMultiplicativeExpression(parser: *Parser) SyntaxErrorKind!Node.Index {
-    return parseBinaryExpression(parser, mapMultiplicativeOperator, parseNegativeExpression);
-}
-
-const ParseOpFn = *const fn (TokenKind) ?NodeKind;
-
-fn mapAdditiveOperator(op: TokenKind) ?NodeKind {
-    return switch (op) {
-        .plus => .add,
-        .minus => .sub,
-        else => null,
-    };
-}
-
-fn mapMultiplicativeOperator(op: TokenKind) ?NodeKind {
-    return switch (op) {
-        .star => .mul,
-        .slash => .div,
-        .percent => .mod,
-        else => null,
-    };
-}
-
-fn parseBinaryExpression(parser: *Parser, map_op: ParseOpFn, parse_child: ParseNodeFn) SyntaxErrorKind!Node.Index {
+fn parseBinaryExpr(parser: *Parser, map_op: MapOpFn, parse_child: ParseNodeFn) SyntaxError!Node.Index {
     var left = try parse_child(parser);
 
     while (true) {
@@ -264,7 +217,7 @@ fn parseBinaryExpression(parser: *Parser, map_op: ParseOpFn, parse_child: ParseN
     unreachable;
 }
 
-fn createBinaryExpression(parser: *Parser, left: Node.Index, op: TokenKind, expr_kind: NodeKind, parse_right: ParseNodeFn) SyntaxErrorKind!Node.Index {
+fn createBinaryExpression(parser: *Parser, left: Node.Index, op: TokenKind, expr_kind: NodeKind, parse_right: ParseNodeFn) SyntaxError!Node.Index {
     const node = try parseNode(parser, expr_kind, .{
         ParseStep{ .add_left = left },
         ParseStep{ .consume_main_token = op },
@@ -274,29 +227,111 @@ fn createBinaryExpression(parser: *Parser, left: Node.Index, op: TokenKind, expr
     return node;
 }
 
-fn parseNegativeExpression(parser: *Parser) SyntaxErrorKind!Node.Index {
-    return switch (parser.peek()) {
-        .minus => parseNode(parser, .negate, .{
-            ParseStep{ .consume_main_token = .minus },
-            ParseStep{ .parse_node = &parsePrimaryExpression },
-        }),
-        else => parsePrimaryExpression(parser),
-    };
+// ------------------------------------------------------------
+// expressions
+// ------------------------------------------------------------
+
+fn parseExpr(parser: *Parser) SyntaxError!Node.Index {
+    return parseAddExpr(parser);
 }
 
-fn parsePrimaryExpression(parser: *Parser) SyntaxErrorKind!Node.Index {
+fn parsePrimaryExpr(parser: *Parser) SyntaxError!Node.Index {
     return switch (parser.peek()) {
         .l_paren => parseGroup(parser),
         .identifier => parseNode(parser, .variable, .{ParseStep{ .consume_main_token = .identifier }}),
         .number => parseNode(parser, .int_literal, .{ParseStep{ .consume_main_token = .number }}),
-        else => parser.fail(SyntaxErrorKind.UnexpectedToken),
+        else => parser.fail(SyntaxError.UnexpectedToken),
     };
 }
 
-fn parseGroup(parser: *Parser) SyntaxErrorKind!Node.Index {
+fn parseGroup(parser: *Parser) SyntaxError!Node.Index {
     return try parseNode(parser, .group, .{
         ParseStep{ .consume_main_token = .l_paren },
-        ParseStep{ .parse_node = &parseAdditiveExpression },
+        ParseStep{ .parse_node = &parseAddExpr },
         ParseStep{ .consume_token = .r_paren },
+    });
+}
+
+// ------------------------------------------------------------
+// numeric
+// ------------------------------------------------------------
+
+fn parseAddExpr(parser: *Parser) SyntaxError!Node.Index {
+    return try parseBinaryExpr(parser, mapAddOp, parseMulExpr);
+}
+
+fn mapAddOp(op: TokenKind) ?NodeKind {
+    return switch (op) {
+        .plus => .add,
+        .minus => .sub,
+        else => null,
+    };
+}
+
+fn parseMulExpr(parser: *Parser) SyntaxError!Node.Index {
+    return parseBinaryExpr(parser, mapMulOp, parseNegExpr);
+}
+
+fn mapMulOp(op: TokenKind) ?NodeKind {
+    return switch (op) {
+        .star => .mul,
+        .slash => .div,
+        .percent => .mod,
+        else => null,
+    };
+}
+
+fn parseNegExpr(parser: *Parser) SyntaxError!Node.Index {
+    return switch (parser.peek()) {
+        .minus => parseNode(parser, .negate, .{
+            ParseStep{ .consume_main_token = .minus },
+            ParseStep{ .parse_node = &parsePrimaryExpr },
+        }),
+        else => parsePrimaryExpr(parser),
+    };
+}
+
+// ------------------------------------------------------------
+// logic
+// ------------------------------------------------------------
+
+// ------------------------------------------------------------
+// statements
+// ------------------------------------------------------------
+
+fn parseProgram(parser: *Parser) SyntaxError!Node.Index {
+    const step = comptime ParseStep{
+        .parse_node_while = .{
+            .parse_node = &parseStatement,
+            .terminator = .eof,
+        },
+    };
+
+    return parseNode(parser, .program, .{step});
+}
+
+fn parseStatement(parser: *Parser) SyntaxError!Node.Index {
+    return try switch (parser.peek()) {
+        .print => parsePrint(parser),
+        .val => parseAssignment(parser),
+        else => parser.fail(SyntaxError.UnexpectedToken),
+    };
+}
+
+fn parseAssignment(parser: *Parser) SyntaxError!Node.Index {
+    return try parseNode(parser, .assign, .{
+        ParseStep{ .consume_token = .val },
+        ParseStep{ .consume_main_token = .identifier },
+        ParseStep{ .consume_token = .eq },
+        ParseStep{ .parse_node = &parseAddExpr },
+        ParseStep{ .consume_token = .semicolon },
+    });
+}
+
+fn parsePrint(parser: *Parser) SyntaxError!Node.Index {
+    return try parseNode(parser, .print, .{
+        ParseStep{ .consume_main_token = .print },
+        ParseStep{ .parse_node = &parseAddExpr },
+        ParseStep{ .consume_token = .semicolon },
     });
 }

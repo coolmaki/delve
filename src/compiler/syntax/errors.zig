@@ -1,6 +1,6 @@
 const Token = @import("tokens.zig").Token;
 
-pub const SyntaxErrorKind = error{
+pub const SyntaxError = error{
     NotImplemented,
     OutOfMemory,
     UnexpectedCharacter,
@@ -8,7 +8,7 @@ pub const SyntaxErrorKind = error{
     UnterminatedString,
 };
 
-pub const SyntaxError = struct {
-    kind: SyntaxErrorKind,
+pub const SyntaxErrorDetails = struct {
+    kind: SyntaxError,
     token: Token.Index,
 };

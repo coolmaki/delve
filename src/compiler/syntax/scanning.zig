@@ -1,11 +1,14 @@
 const std = @import("std");
+
+const errors = @import("errors.zig");
+const SyntaxError = errors.SyntaxError;
+const SyntaxErrorDetails = errors.SyntaxErrorDetails;
+
 const tokens = @import("tokens.zig");
 const Token = tokens.Token;
-const TokenKind = tokens.Kind;
+const TokenKind = tokens.TokenKind;
+
 const AbstractSyntaxTree = @import("ast.zig").AbstractSyntaxTree;
-const errors = @import("errors.zig");
-const SyntaxErrorKind = errors.SyntaxErrorKind;
-const SyntaxError = errors.SyntaxError;
 
 pub fn tokenize(ast: *AbstractSyntaxTree, comptime debug: bool) !void {
     var scanner = Scanner.init(ast, ast.source);
@@ -89,12 +92,12 @@ const Scanner = struct {
             '=' => self.token(.eq),
             ' ' => self.token(.space),
             '\n' => self.token(.newline),
-            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.err(SyntaxErrorKind.UnexpectedCharacter),
+            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.err(SyntaxError.UnexpectedCharacter),
         };
     }
 
-    fn fail(self: *Scanner, e: SyntaxErrorKind) !void {
-        const diagnostic = SyntaxError{
+    fn fail(self: *Scanner, e: SyntaxError) !void {
+        const diagnostic = SyntaxErrorDetails{
             .kind = e,
             .token = @intCast(self.ast.tokens.len),
         };
@@ -133,7 +136,7 @@ const Scanner = struct {
             }
         }
 
-        return self.err(SyntaxErrorKind.UnterminatedString);
+        return self.err(SyntaxError.UnterminatedString);
     }
 
     fn scanNumber(self: *Scanner) Token {
@@ -177,7 +180,7 @@ const Scanner = struct {
         };
     }
 
-    fn err(self: *Scanner, e: SyntaxErrorKind) !Token {
+    fn err(self: *Scanner, e: SyntaxError) !Token {
         try self.fail(e);
         return self.token(.invalid);
     }

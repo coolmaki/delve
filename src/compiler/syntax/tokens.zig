@@ -1,7 +1,7 @@
 const std = @import("std");
 
 pub const Token = struct {
-    kind: Kind,
+    kind: TokenKind,
     start: Index,
     end: Index,
     line: u32,
@@ -9,7 +9,7 @@ pub const Token = struct {
 
     pub const Index = u32;
 
-    pub fn parseKeyword(str: []const u8) ?Kind {
+    pub fn parseKeyword(str: []const u8) ?TokenKind {
         return kw_lookup.get(str);
     }
 
@@ -23,7 +23,7 @@ pub const Token = struct {
     }
 };
 
-pub const Kind = enum {
+pub const TokenKind = enum {
     identifier,
 
     // keyword
@@ -74,7 +74,7 @@ pub const Kind = enum {
         invalid,
     };
 
-    pub fn category(self: Kind) Category {
+    pub fn category(self: TokenKind) Category {
         return switch (self) {
             .identifier => .identifier,
 
@@ -112,7 +112,7 @@ pub const Kind = enum {
         };
     }
 
-    pub fn operatorCategory(self: Kind) OperatorCategory {
+    pub fn operatorCategory(self: TokenKind) OperatorCategory {
         return switch (self) {
             .identifier => .invalid,
 
@@ -151,7 +151,7 @@ pub const Kind = enum {
     }
 };
 
-const kw_lookup = std.StaticStringMap(Kind).initComptime(.{
-    .{ "print", Kind.print },
-    .{ "val", Kind.val },
+const kw_lookup = std.StaticStringMap(TokenKind).initComptime(.{
+    .{ "print", TokenKind.print },
+    .{ "val", TokenKind.val },
 });

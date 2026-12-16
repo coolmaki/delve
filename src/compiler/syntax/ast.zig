@@ -1,7 +1,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Token = @import("tokens.zig").Token;
-const SyntaxError = @import("errors.zig").SyntaxError;
+const SyntaxErrorDetails = @import("errors.zig").SyntaxErrorDetails;
 
 pub const AbstractSyntaxTree = struct {
     gpa: Allocator,
@@ -10,7 +10,7 @@ pub const AbstractSyntaxTree = struct {
     root: Node.Index,
     nodes: std.MultiArrayList(Node),
     node_references: std.ArrayList(Node.Index),
-    errors: std.ArrayList(SyntaxError),
+    errors: std.ArrayList(SyntaxErrorDetails),
 
     pub fn initCopy(gpa: Allocator, source: []const u8) !AbstractSyntaxTree {
         return AbstractSyntaxTree{
@@ -75,7 +75,7 @@ pub const Node = struct {
 };
 
 pub const NodeKind = enum {
-    root,
+    program,
 
     // statement
     assign,
@@ -93,14 +93,14 @@ pub const NodeKind = enum {
     variable,
 
     pub const Category = enum {
-        root,
+        program,
         statement,
         expression,
     };
 
     pub fn category(self: NodeKind) Category {
         return switch (self) {
-            .root => .root,
+            .program => .program,
 
             // statement
             .assign => .statement,
