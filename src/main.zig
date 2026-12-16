@@ -1,7 +1,7 @@
 const std = @import("std");
 const AbstractSyntaxTree = @import("compiler/syntax/ast.zig").AbstractSyntaxTree;
 const scanning = @import("compiler/syntax/scanning.zig");
-const parsing = @import("compiler/syntax/parsing/index.zig");
+const parsing = @import("compiler/syntax/parsing.zig");
 const Repl = @import("tooling/repl.zig").Repl;
 
 pub fn main(init: std.process.Init) !void {

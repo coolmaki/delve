@@ -6,7 +6,7 @@ const NodeKind = @import("../compiler/syntax/ast.zig").NodeKind;
 const Token = @import("../compiler/syntax/tokens.zig").Token;
 const TokenKind = @import("../compiler/syntax/tokens.zig").Kind;
 const tokenize = @import("../compiler/syntax/scanning.zig").tokenize;
-const parsing = @import("../compiler/syntax/parsing/index.zig");
+const parseExpression = @import("../compiler/syntax/parsing.zig").parseSingleExpression;
 
 pub const Repl = struct {
     gpa: Allocator,
@@ -65,7 +65,7 @@ pub const Repl = struct {
             defer ast.deinit();
 
             try tokenize(&ast, false);
-            try parsing.parseSingleExpression(&ast, false);
+            try parseExpression(&ast, false);
             const expression = ast.nodes.get(ast.root);
             const result = try self.evaluate(&ast, expression);
             ast.printErrors();
