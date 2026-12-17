@@ -10,7 +10,7 @@ pub fn main(init: std.process.Init) !void {
     if (args.len < 2) {
         var repl = Repl.init(init.gpa, init.io);
         defer repl.deinit();
-        try repl.start();
+        try repl.start(false);
         return;
     }
 

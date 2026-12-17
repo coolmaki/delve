@@ -29,13 +29,26 @@ pub const TokenKind = enum {
     // keyword
     print,
     val,
+    @"or",
+    @"and",
+    not,
+    true,
+    false,
 
-    // operator - arithmetic
+    // operator - numeric
     plus,
     minus,
     star,
     slash,
     percent,
+
+    // operator - logic
+    eq_eq,
+    bang_eq,
+    lt,
+    lte,
+    gt,
+    gte,
 
     // operator - assignment
     eq,
@@ -48,7 +61,10 @@ pub const TokenKind = enum {
     semicolon,
 
     // literal
-    number,
+    int,
+    hex_int,
+    bin_int,
+    float,
     string,
 
     // special
@@ -81,13 +97,26 @@ pub const TokenKind = enum {
             // keyword
             .print => .keyword,
             .val => .keyword,
+            .@"and" => .keyword,
+            .@"or" => .keyword,
+            .not => .keyword,
+            .true => .keyword,
+            .false => .keyword,
 
-            // operator - arithmetic
+            // operator - numeric
             .plus => .operator,
             .minus => .operator,
             .star => .operator,
             .slash => .operator,
             .percent => .operator,
+
+            // operator - logic
+            .eq_eq => .operator,
+            .bang_eq => .operator,
+            .lt => .operator,
+            .lte => .operator,
+            .gt => .operator,
+            .gte => .operator,
 
             // operator - assignment
             .eq => .operator,
@@ -100,7 +129,10 @@ pub const TokenKind = enum {
             .semicolon => .delimiter,
 
             // literal
-            .number => .literal,
+            .int => .literal,
+            .hex_int => .literal,
+            .bin_int => .literal,
+            .float => .literal,
             .string => .literal,
 
             //special
@@ -111,47 +143,14 @@ pub const TokenKind = enum {
             .invalid => .special,
         };
     }
-
-    pub fn operatorCategory(self: TokenKind) OperatorCategory {
-        return switch (self) {
-            .identifier => .invalid,
-
-            // keyword
-            .print => .invalid,
-            .val => .invalid,
-
-            // operator - arithmetic
-            .plus => .arithmetic,
-            .minus => .arithmetic,
-            .star => .arithmetic,
-            .slash => .arithmetic,
-            .percent => .arithmetic,
-
-            // operator - assignment
-            .eq => .assignment,
-            // operator - other
-            .dot => .other,
-
-            // delimiter
-            .l_paren => .invalid,
-            .r_paren => .invalid,
-            .semicolon => .invalid,
-
-            // literal
-            .number => .invalid,
-            .string => .invalid,
-
-            //special
-            .space => .invalid,
-            .indent => .invalid,
-            .newline => .invalid,
-            .eof => .invalid,
-            .invalid => .invalid,
-        };
-    }
 };
 
 const kw_lookup = std.StaticStringMap(TokenKind).initComptime(.{
+    .{ "and", TokenKind.@"and" },
+    .{ "false", TokenKind.false },
+    .{ "not", TokenKind.not },
+    .{ "or", TokenKind.@"or" },
     .{ "print", TokenKind.print },
+    .{ "true", TokenKind.true },
     .{ "val", TokenKind.val },
 });

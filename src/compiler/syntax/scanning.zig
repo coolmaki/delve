@@ -40,14 +40,14 @@ const ScannerPosition = struct {
         };
     }
 
-    pub fn increment(self: *ScannerPosition, consumed: u8) void {
-        self.index += 1;
+    pub fn increment(scanner: *ScannerPosition, consumed: u8) void {
+        scanner.index += 1;
 
         if (consumed == '\n') {
-            self.line += 1;
-            self.column = 1;
+            scanner.line += 1;
+            scanner.column = 1;
         } else {
-            self.column += 1;
+            scanner.column += 1;
         }
     }
 };
@@ -67,163 +67,209 @@ const Scanner = struct {
         };
     }
 
-    pub fn isAtEnd(self: Scanner) bool {
-        return self.current.index >= self.source.len;
+    pub fn isAtEnd(scanner: Scanner) bool {
+        return scanner.current.index >= scanner.source.len;
     }
 
-    pub fn next(self: *Scanner) !Token {
-        self.start = self.current;
+    pub fn next(scanner: *Scanner) !Token {
+        scanner.start = scanner.current;
 
-        if (self.isAtEnd()) {
-            return self.token(.eof);
+        if (scanner.isAtEnd()) {
+            return scanner.token(.eof);
         }
 
-        const c = self.consume();
+        const c = scanner.consume();
 
         return switch (c) {
-            '(' => self.token(.l_paren),
-            ')' => self.token(.r_paren),
-            ';' => self.token(.semicolon),
-            '+' => self.token(.plus),
-            '-' => self.token(.minus),
-            '*' => self.token(.star),
-            '/' => self.token(.slash),
-            '%' => self.token(.percent),
-            '=' => self.token(.eq),
-            ' ' => self.token(.space),
-            '\n' => self.token(.newline),
-            else => if (std.ascii.isAlphabetic(c)) self.scanIdentifierOrKeyword() else if (std.ascii.isDigit(c)) self.scanNumber() else self.err(SyntaxError.UnexpectedCharacter),
+            '(' => scanner.token(.l_paren),
+            ')' => scanner.token(.r_paren),
+            ';' => scanner.token(.semicolon),
+            '+' => scanner.token(.plus),
+            '-' => scanner.token(.minus),
+            '*' => scanner.token(.star),
+            '/' => scanner.token(.slash),
+            '%' => scanner.token(.percent),
+            '=' => scanner.tokenIfNextEqual('=', .eq_eq, .eq),
+            '<' => scanner.tokenIfNextEqual('=', .lte, .lt),
+            '>' => scanner.tokenIfNextEqual('=', .gte, .gt),
+            ' ' => scanner.token(.space),
+            '\n' => scanner.token(.newline),
+            else => scanner.scanElse(c),
         };
     }
 
-    fn fail(self: *Scanner, e: SyntaxError) !void {
+    fn fail(scanner: *Scanner, e: SyntaxError) !void {
         const diagnostic = SyntaxErrorDetails{
             .kind = e,
-            .token = @intCast(self.ast.tokens.len),
+            .token = @intCast(scanner.ast.tokens.len),
         };
 
-        try self.ast.errors.append(self.ast.gpa, diagnostic);
+        try scanner.ast.errors.append(scanner.ast.gpa, diagnostic);
     }
 
-    fn scanIdentifierOrKeyword(self: *Scanner) Token {
-        while (!self.isAtEnd()) {
-            const c = self.peek(0);
+    fn scanElse(scanner: *Scanner, c: u8) SyntaxError!Token {
+        if (std.ascii.isAlphabetic(c) or c == '_') return scanner.scanIdentifierOrKeyword();
+        if (std.ascii.isDigit(c)) return scanner.scanNumeric();
+        return scanner.err(SyntaxError.UnexpectedCharacter);
+    }
 
-            if (!std.ascii.isAlphabetic(c)) {
+    fn scanIdentifierOrKeyword(scanner: *Scanner) Token {
+        while (!scanner.isAtEnd()) {
+            const c = scanner.peek(0);
+            const is_match = std.ascii.isAlphabetic(c) or std.ascii.isDigit(c) or c == '_';
+
+            if (!is_match) {
                 break;
             }
 
-            _ = self.consume();
+            _ = scanner.consume();
         }
 
-        const lexeme = self.source[self.start.index..self.current.index];
-        const kind = Token.parseKeyword(lexeme) orelse .identifier;
-        return self.token(kind);
+        const str = scanner.source[scanner.start.index..scanner.current.index];
+        const kind = Token.parseKeyword(str) orelse .identifier;
+        return scanner.token(kind);
     }
 
-    fn scanString(self: *Scanner) !Token {
-        while (!self.isAtEnd()) {
-            const c = self.peek(0);
+    fn scanString(scanner: *Scanner) !Token {
+        while (!scanner.isAtEnd()) {
+            const c = scanner.peek(0);
 
             if (c == '\n') {
                 break;
             }
 
-            _ = self.consume();
+            _ = scanner.consume();
 
             if (c == '"') {
-                return self.token(.string);
+                return scanner.token(.string);
             }
         }
 
-        return self.err(SyntaxError.UnterminatedString);
+        return scanner.err(SyntaxError.UnterminatedString);
     }
 
-    fn scanNumber(self: *Scanner) Token {
-        while (!self.isAtEnd()) {
-            const c = self.peek(0);
+    fn scanNumeric(scanner: *Scanner) Token {
+        scanner.scanInt();
 
-            if (!std.ascii.isDigit(c)) {
-                break;
-            }
+        const has_sep = scanner.scanDecimalSeparator();
+        if (has_sep) scanner.scanInt();
 
-            _ = self.consume();
-        }
+        const has_exp = scanner.scanExponent();
+        if (has_exp) scanner.scanInt();
 
-        const c0 = self.peek(0);
-        const c1 = self.peek(1);
-
-        if (c0 == '.' and std.ascii.isDigit(c1)) {
-            _ = self.consume();
-            _ = self.consume();
-            while (!self.isAtEnd()) {
-                const c = self.peek(0);
-
-                if (!std.ascii.isDigit(c)) {
-                    break;
-                }
-
-                _ = self.consume();
-            }
-        }
-
-        return self.token(.number);
+        const kind = if (has_sep or has_exp) TokenKind.float else TokenKind.int;
+        return scanner.token(kind);
     }
 
-    fn token(self: Scanner, kind: TokenKind) Token {
+    fn scanInt(scanner: *Scanner) void {
+        while (!scanner.isAtEnd()) {
+            const c = scanner.peek(0);
+
+            if (std.ascii.isDigit(c)) {
+                _ = scanner.consume();
+                continue;
+            }
+
+            if (c == '_' and std.ascii.isDigit(scanner.peek(1))) {
+                _ = scanner.consume();
+                _ = scanner.consume();
+                continue;
+            }
+
+            break;
+        }
+    }
+
+    fn scanDecimalSeparator(scanner: *Scanner) bool {
+        const c0 = scanner.peek(0);
+        const c1 = scanner.peek(1);
+        const has_sep = c0 == '.' and std.ascii.isDigit(c1);
+
+        if (has_sep) {
+            _ = scanner.consume();
+            _ = scanner.consume();
+        }
+
+        return has_sep;
+    }
+
+    fn scanExponent(scanner: *Scanner) bool {
+        const c0 = scanner.peek(0);
+
+        if (c0 != 'e' and c0 != 'E') return false;
+
+        const c1 = scanner.peek(1);
+
+        if (std.ascii.isDigit(c1)) {
+            _ = scanner.consume();
+            _ = scanner.consume();
+            return true;
+        }
+
+        if (c1 == '-' and std.ascii.isDigit(scanner.peek(2))) {
+            _ = scanner.consume();
+            _ = scanner.consume();
+            _ = scanner.consume();
+            return true;
+        }
+
+        return false;
+    }
+
+    fn token(scanner: Scanner, kind: TokenKind) Token {
         return Token{
             .kind = kind,
-            .start = self.start.index,
-            .end = self.current.index,
-            .line = self.start.line,
-            .column = self.start.column,
+            .start = scanner.start.index,
+            .end = scanner.current.index,
+            .line = scanner.start.line,
+            .column = scanner.start.column,
         };
     }
 
-    fn err(self: *Scanner, e: SyntaxError) !Token {
-        try self.fail(e);
-        return self.token(.invalid);
+    fn err(scanner: *Scanner, e: SyntaxError) !Token {
+        try scanner.fail(e);
+        return scanner.token(.invalid);
     }
 
-    fn tokenIfNextEqual(self: *Scanner, c: u8, a: TokenKind, b: TokenKind) Token {
-        const kind = if (self.consumeIfEqual(c)) a else b;
+    fn tokenIfNextEqual(scanner: *Scanner, c: u8, a: TokenKind, b: TokenKind) Token {
+        const kind = if (scanner.consumeIfEqual(c)) a else b;
         return Token{
             .kind = kind,
-            .start = self.start.index,
-            .end = self.current.index,
-            .line = self.start.line,
-            .column = self.start.column,
+            .start = scanner.start.index,
+            .end = scanner.current.index,
+            .line = scanner.start.line,
+            .column = scanner.start.column,
         };
     }
 
-    fn consume(self: *Scanner) u8 {
-        if (self.isAtEnd()) {
+    fn consume(scanner: *Scanner) u8 {
+        if (scanner.isAtEnd()) {
             return 0;
         }
 
-        const c = self.source[self.current.index];
-        self.current.increment(c);
+        const c = scanner.source[scanner.current.index];
+        scanner.current.increment(c);
         return c;
     }
 
-    fn consumeIfEqual(self: *Scanner, match: u8) bool {
-        if (self.isAtEnd()) {
+    fn consumeIfEqual(scanner: *Scanner, match: u8) bool {
+        if (scanner.isAtEnd()) {
             return false;
         }
 
-        const c = self.source[self.current.index];
+        const c = scanner.source[scanner.current.index];
 
         if (c != match) {
             return false;
         }
 
-        self.current.increment(c);
+        scanner.current.increment(c);
         return true;
     }
 
-    fn peek(self: *Scanner, n: Token.Index) u8 {
-        const i = self.current.index + n;
-        const exceeds_length = i >= self.source.len;
-        return if (exceeds_length) 0 else self.source[i];
+    fn peek(scanner: *Scanner, n: Token.Index) u8 {
+        const i = scanner.current.index + n;
+        const exceeds_length = i >= scanner.source.len;
+        return if (exceeds_length) 0 else scanner.source[i];
     }
 };

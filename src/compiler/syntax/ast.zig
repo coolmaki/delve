@@ -81,15 +81,30 @@ pub const NodeKind = enum {
     assign,
     print,
 
-    // expression
+    // expression - numeric
     add,
     sub,
     mul,
     div,
     mod,
+
+    // expression - logic
+    @"or",
+    @"and",
+    not,
+    eql,
+    neq,
+    lt,
+    lte,
+    gt,
+    gte,
+
+    // expression
     group,
     negate,
     int_literal,
+    float_literal,
+    bool_literal,
     variable,
 
     pub const Category = enum {
@@ -115,6 +130,7 @@ pub const NodeKind = enum {
             .group => .expression,
             .negate => .expression,
             .int_literal => .expression,
+            .float_literal => .expression,
             .variable => .expression,
         };
     }

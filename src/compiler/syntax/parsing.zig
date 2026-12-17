@@ -40,7 +40,7 @@ pub fn parseSingleExpression(ast: *AbstractSyntaxTree, comptime debug: bool) !vo
     var parser = Parser.init(ast);
     defer parser.deinit();
 
-    ast.root = try parseAddExpr(&parser);
+    ast.root = try parseOrExpr(&parser);
 
     if (debug) {
         parser.printNode(ast.root, 0);
@@ -205,7 +205,7 @@ fn parseNode(parser: *Parser, kind: NodeKind, steps: anytype) !Node.Index {
 
 const MapOpFn = *const fn (TokenKind) ?NodeKind;
 
-fn parseBinaryExpr(parser: *Parser, map_op: MapOpFn, parse_child: ParseNodeFn) SyntaxError!Node.Index {
+fn parseBinaryRecursiveExpr(parser: *Parser, map_op: MapOpFn, parse_child: ParseNodeFn) SyntaxError!Node.Index {
     var left = try parse_child(parser);
 
     while (true) {
@@ -215,6 +215,13 @@ fn parseBinaryExpr(parser: *Parser, map_op: MapOpFn, parse_child: ParseNodeFn) S
     }
 
     unreachable;
+}
+
+fn parseBinaryOptionalExpr(parser: *Parser, map_op: MapOpFn, parse_child: ParseNodeFn) SyntaxError!Node.Index {
+    const left = try parse_child(parser);
+    const op = parser.peek();
+    const maybeExpr = map_op(op);
+    return if (maybeExpr) |expr| try createBinaryExpression(parser, left, op, expr, parse_child) else return left;
 }
 
 fn createBinaryExpression(parser: *Parser, left: Node.Index, op: TokenKind, expr_kind: NodeKind, parse_right: ParseNodeFn) SyntaxError!Node.Index {
@@ -232,14 +239,17 @@ fn createBinaryExpression(parser: *Parser, left: Node.Index, op: TokenKind, expr
 // ------------------------------------------------------------
 
 fn parseExpr(parser: *Parser) SyntaxError!Node.Index {
-    return parseAddExpr(parser);
+    return parseOrExpr(parser);
 }
 
 fn parsePrimaryExpr(parser: *Parser) SyntaxError!Node.Index {
     return switch (parser.peek()) {
         .l_paren => parseGroup(parser),
         .identifier => parseNode(parser, .variable, .{ParseStep{ .consume_main_token = .identifier }}),
-        .number => parseNode(parser, .int_literal, .{ParseStep{ .consume_main_token = .number }}),
+        .int => parseNode(parser, .int_literal, .{ParseStep{ .consume_main_token = .int }}),
+        .float => parseNode(parser, .float_literal, .{ParseStep{ .consume_main_token = .float }}),
+        .true => parseNode(parser, .bool_literal, .{ParseStep{ .consume_main_token = .true }}),
+        .false => parseNode(parser, .bool_literal, .{ParseStep{ .consume_main_token = .false }}),
         else => parser.fail(SyntaxError.UnexpectedToken),
     };
 }
@@ -247,7 +257,7 @@ fn parsePrimaryExpr(parser: *Parser) SyntaxError!Node.Index {
 fn parseGroup(parser: *Parser) SyntaxError!Node.Index {
     return try parseNode(parser, .group, .{
         ParseStep{ .consume_main_token = .l_paren },
-        ParseStep{ .parse_node = &parseAddExpr },
+        ParseStep{ .parse_node = &parseOrExpr },
         ParseStep{ .consume_token = .r_paren },
     });
 }
@@ -257,7 +267,7 @@ fn parseGroup(parser: *Parser) SyntaxError!Node.Index {
 // ------------------------------------------------------------
 
 fn parseAddExpr(parser: *Parser) SyntaxError!Node.Index {
-    return try parseBinaryExpr(parser, mapAddOp, parseMulExpr);
+    return try parseBinaryRecursiveExpr(parser, mapAddOp, parseMulExpr);
 }
 
 fn mapAddOp(op: TokenKind) ?NodeKind {
@@ -269,7 +279,7 @@ fn mapAddOp(op: TokenKind) ?NodeKind {
 }
 
 fn parseMulExpr(parser: *Parser) SyntaxError!Node.Index {
-    return parseBinaryExpr(parser, mapMulOp, parseNegExpr);
+    return parseBinaryRecursiveExpr(parser, mapMulOp, parseNegExpr);
 }
 
 fn mapMulOp(op: TokenKind) ?NodeKind {
@@ -294,6 +304,64 @@ fn parseNegExpr(parser: *Parser) SyntaxError!Node.Index {
 // ------------------------------------------------------------
 // logic
 // ------------------------------------------------------------
+
+fn parseOrExpr(parser: *Parser) SyntaxError!Node.Index {
+    return try parseBinaryRecursiveExpr(parser, mapOrOp, parseAndExpr);
+}
+
+fn mapOrOp(op: TokenKind) ?NodeKind {
+    return switch (op) {
+        .@"or" => .@"or",
+        else => null,
+    };
+}
+
+fn parseAndExpr(parser: *Parser) SyntaxError!Node.Index {
+    return parseBinaryRecursiveExpr(parser, mapAndOp, parseNotExpr);
+}
+
+fn mapAndOp(op: TokenKind) ?NodeKind {
+    return switch (op) {
+        .@"and" => .@"and",
+        else => null,
+    };
+}
+
+fn parseNotExpr(parser: *Parser) SyntaxError!Node.Index {
+    return switch (parser.peek()) {
+        .not => parseNode(parser, .not, .{
+            ParseStep{ .consume_main_token = .not },
+            ParseStep{ .parse_node = &parseEqExpr },
+        }),
+        else => parseEqExpr(parser),
+    };
+}
+
+fn parseEqExpr(parser: *Parser) SyntaxError!Node.Index {
+    return try parseBinaryOptionalExpr(parser, mapEqOp, parseRelExpr);
+}
+
+fn mapEqOp(op: TokenKind) ?NodeKind {
+    return switch (op) {
+        .eq_eq => .eql,
+        .bang_eq => .neq,
+        else => null,
+    };
+}
+
+fn parseRelExpr(parser: *Parser) SyntaxError!Node.Index {
+    return parseBinaryOptionalExpr(parser, mapRelOp, parseAddExpr);
+}
+
+fn mapRelOp(op: TokenKind) ?NodeKind {
+    return switch (op) {
+        .lt => .lt,
+        .lte => .lte,
+        .gt => .gt,
+        .gte => .gte,
+        else => null,
+    };
+}
 
 // ------------------------------------------------------------
 // statements
